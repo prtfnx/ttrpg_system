@@ -6,12 +6,9 @@ import type { CombatCommandBatch } from '../hooks/useCombatCommands';
 import type { CombatStateView } from '../stores/combatStore';
 import { usePlanningStore, type PlanRecoveryStatus } from '../stores/planningStore';
 import { PlanRecoveryJournal, type PlanBinding, type PlanScope, type SavedPlan } from './planRecoveryJournal';
+import { getCurrentTurnCombatant } from './combatTurnOrder';
 
 let nextOwner = 0;
-function current(combat: CombatStateView | null) {
-  const active = combat?.combatants.filter(actor => !actor.is_defeated) ?? [];
-  return combat && combat.current_turn_index >= 0 && active.length ? active[combat.current_turn_index % active.length] : null;
-}
 /** Owns one authenticated tab/session plan. Restoration never submits intent. */
 export class PlanRecoveryController {
   private readonly owner = `plan-recovery-${++nextOwner}`;
@@ -86,9 +83,10 @@ export class PlanRecoveryController {
   }
   private compatible(): boolean {
     if (!this.record || !this.combat || !this.scope) return false;
-    const actor = current(this.combat), binding = this.record.binding;
+    const actor = getCurrentTurnCombatant(this.combat), binding = this.record.binding;
     return binding.combatId === this.combat.combat_id && binding.tableId === this.combat.table_id
       && binding.round === this.combat.round_number && binding.actorId === actor?.combatant_id
+      && !actor.is_defeated
       && actor.entity_id === this.record.selectedSpriteId
       && (isDM(this.role) || actor.controlled_by?.includes(String(this.scope.userId)) === true);
   }
@@ -113,7 +111,7 @@ export class PlanRecoveryController {
         this.journal.clear(); this.record = null; this.recovering = false; this.awaitingRetry = false; this.probe = null; this.status(null); return true;
       }
       if (!this.record) {
-        const actor = current(this.combat);
+        const actor = getCurrentTurnCombatant(this.combat);
         if (!this.combat || !actor) throw new Error('No authenticated encounter context');
         const binding: PlanBinding = {
           combatId: this.combat.combat_id, tableId: this.combat.table_id,

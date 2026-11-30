@@ -4,7 +4,7 @@ Audience: contributors reviewing server, React and Rust/WASM correctness.
 
 Status: current.
 
-Last source audit: 2026-11-25
+Last source audit: 2026-11-26
 
 The 17 November review found 20 concrete defects across command authority,
 state restoration, movement, public state projection and rendering. The table
@@ -192,3 +192,24 @@ with zero errors and zero warnings. Generated protocol/type freshness and curren
 documentation checks pass, including LF/CRLF payload-generation regressions.
 PostgreSQL-specific checks still require an isolated test database and were not
 executed locally.
+
+
+## Reaction and turn-order follow-up, 26 November 2026
+
+A wall-occluded reach exit previously stopped reaction discovery for that reach,
+losing a later visible exit on the same route. Discovery now continues until an
+eligible exit is found; a real-geometry regression covers the route.
+
+Public turn projection and browser selectors previously discarded defeated
+actors even when `skip_defeated` was disabled. Recipient views now use the
+encounter roster rule, retaining the hidden-current sentinel. Shared browser
+selection aligns the store, inspection, initiative, controls and saved-plan
+binding. DM-visible hidden entries no longer shift turn selection. Defeated
+actors retained in initiative receive neither ordinary action controls nor an
+eligible restored plan.
+
+Validation passed 337 combat server tests and the full frontend suite (3577
+tests). TypeScript, changed-source ESLint, repository-wide Ruff and full Mypy
+pass. Pinned Pyright reports zero errors and warnings across 439 files.
+PostgreSQL CI exposed a separate sprite-history restart conflict that is under
+investigation; no local PostgreSQL test database is configured.

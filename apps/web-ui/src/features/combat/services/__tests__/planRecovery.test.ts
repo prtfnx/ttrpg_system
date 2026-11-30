@@ -273,3 +273,27 @@ it('pauses a saved plan when selection changes to another actor', () => {
   next.controller.discard();
   expect(usePlanningStore.getState().queue).toEqual([]);
 });
+
+it('restores the correct actor when a defeated combatant remains before it in initiative', () => {
+  new PlanRecoveryJournal(scope, sessionStorage).write(saved());
+  const next = controller();
+  next.controller.observe({ ...combat, settings: { ...combat.settings, skip_defeated: false }, current_turn_index: 1,
+    combatants: [
+      { ...combat.combatants[0], combatant_id: 'fallen', entity_id: 'fallen-token', is_defeated: true },
+      combat.combatants[0],
+      { ...combat.combatants[0], combatant_id: 'other', entity_id: 'other-token' },
+    ] });
+  expect(usePlanningStore.getState().recoveryStatus).toBe('review');
+  next.controller.review();
+  expect(usePlanningStore.getState().isPlanningMode).toBe(true);
+});
+
+it('keeps a defeated actors saved plan paused even when its turn remains in initiative', () => {
+  new PlanRecoveryJournal(scope, sessionStorage).write(saved());
+  const next = controller();
+  next.controller.observe({ ...combat, settings: { ...combat.settings, skip_defeated: false },
+    combatants: [{ ...combat.combatants[0], is_defeated: true }] });
+  expect(usePlanningStore.getState().recoveryStatus).toBe('stale');
+  next.controller.review();
+  expect(usePlanningStore.getState().isPlanningMode).toBe(false);
+});

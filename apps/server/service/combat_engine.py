@@ -188,9 +188,9 @@ class CombatEngine:
         remaining = [c for c in state.combatants if c.combatant_id != combatant_id]
         if len(remaining) == len(state.combatants):
             return False
-        current = state.get_current_combatant()
+        previous_roster = state.active_combatants()
         state.combatants = remaining
-        cls._reindex_current_turn(state, current)
+        cls._reindex_current_turn(state, previous_roster)
         return True
 
     # ── Initiative ──────────────────────────────────────────────────────────
@@ -204,12 +204,13 @@ class CombatEngine:
             if c.combatant_id == combatant_id:
                 c.initiative = value
                 if state.settings.auto_sort_initiative:
-                    current = state.get_current_combatant()
-                    state.combatants.sort(
+                    previous_roster = state.active_combatants()
+                    state.combatants = sorted(
+                        state.combatants,
                         key=lambda x: (x.initiative or 0, x.initiative_modifier),
                         reverse=True,
                     )
-                    cls._reindex_current_turn(state, current)
+                    cls._reindex_current_turn(state, previous_roster)
                 return True
         return False
 
@@ -227,23 +228,32 @@ class CombatEngine:
 
     # ── Turn Management ─────────────────────────────────────────────────────
 
-    @staticmethod
-    def _reindex_current_turn(state: CombatState, current: Combatant | None) -> None:
-        """Keep the same actor on turn while that actor remains in the roster."""
+    @classmethod
+    def _reindex_current_turn(cls, state: CombatState, previous_roster: list[Combatant]) -> None:
+        """Preserve the current turn or begin its successor after a roster change."""
         active = state.active_combatants()
+        if not active or not previous_roster:
+            state.current_turn_index = 0
+            return
+        previous_index = state.current_turn_index % len(previous_roster)
+        current = previous_roster[previous_index]
         for index, actor in enumerate(active):
             if actor is current:
                 state.current_turn_index = index
                 return
-        state.current_turn_index = state.current_turn_index % len(active) if active else 0
+        if state.phase == CombatPhase.ACTIVE:
+            # The removed actor's slot now holds their successor, or the round wraps.
+            cls._start_turn(state, active, previous_index)
+        else:
+            state.current_turn_index = previous_index % len(active)
 
     @classmethod
     def _set_defeated(cls, state: CombatState, actor: Combatant, defeated: bool) -> None:
         if actor.is_defeated == defeated:
             return
-        current = state.get_current_combatant()
+        previous_roster = state.active_combatants()
         actor.is_defeated = defeated
-        cls._reindex_current_turn(state, current)
+        cls._reindex_current_turn(state, previous_roster)
 
     @classmethod
     def next_turn(cls, session_id: str) -> dict | None:
@@ -256,26 +266,23 @@ class CombatEngine:
         if not active:
             return None
 
-        state.current_turn_index = (state.current_turn_index + 1) % len(active)
+        return cls._start_turn(state, active, state.current_turn_index % len(active) + 1)
 
-        # New round — tick conditions and clear surprise
-        if state.current_turn_index == 0:
+    @staticmethod
+    def _start_turn(state: CombatState, active: list[Combatant], index: int) -> dict:
+        # Skipping surprised actors can itself reach the end of the first round.
+        while index < len(active) and state.round_number == 1 and active[index].surprised:
+            active[index].surprised = False
+            index += 1
+        if index == len(active):
+            index = 0
             state.round_number += 1
             for c in state.combatants:
                 c.conditions = [cond for cond in c.conditions if not cond.tick()]
                 c.surprised = False  # surprise only lasts round 1
 
-        # Reset current combatant's turn resources
-        current = state.active_combatants()[state.current_turn_index]
-
-        # Surprised combatants on round 1 lose their turn; loop in case several are consecutive
-        if state.round_number == 1:
-            checked = 0
-            while checked < len(active) and current.surprised:
-                current.surprised = False
-                state.current_turn_index = (state.current_turn_index + 1) % len(active)
-                current = state.active_combatants()[state.current_turn_index]
-                checked += 1
+        state.current_turn_index = index
+        current = active[index]
         current.has_action = True
         current.has_bonus_action = True
         current.has_reaction = True

@@ -6,6 +6,7 @@ from dataclasses import replace
 import pytest
 from core_table.combat import Combatant, CombatPhase, CombatState
 from core_table.table import VirtualTable
+from service.attack_resolver import AttackResult
 from service.combat_actions import available_combat_actions
 from service.combat_command_service import CombatCommandContext, CombatCommandService
 from service.combat_engine import CombatEngine
@@ -174,6 +175,25 @@ async def test_knocked_out_mover_cancels_movement(game, monkeypatch):
     result = await apply(game, reply(game, False), game[5]("player", 1), sequence=2)
     assert result.applied[0]["result"]["movement_status"] == "cancelled"
     assert game[2].movement_remaining == 30
+
+
+async def test_fatal_reaction_cancels_movement_and_opens_the_successor_turn(game, monkeypatch):
+    table, state, mover, reactor, _, context = game
+    reactor.has_action = False
+    reactor.movement_remaining = 4
+    monkeypatch.setattr('service.attack_resolver.AttackResolver.resolve_attack',
+                        lambda *_args, **_kwargs: AttackResult(hit=True, damage_dealt=20))
+    await apply(game, move_payload(game))
+
+    response = await apply(game, reply(game), context('player', 1), sequence=2)
+
+    assert response.applied[0]['result']['movement_status'] == 'cancelled'
+    assert state.pending_movement is None
+    assert mover.is_defeated and mover.movement_remaining == 30
+    assert table.find_entity_by_sprite_id('mover').position == (50, 25)
+    assert state.get_current_combatant() is reactor
+    assert reactor.has_action and reactor.has_reaction
+    assert reactor.movement_remaining == reactor.movement_speed
 
 
 async def test_membership_revocation_cancels_movement(game):

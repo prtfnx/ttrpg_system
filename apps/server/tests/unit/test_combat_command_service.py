@@ -6,6 +6,7 @@ from dataclasses import replace
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+from core_table.conditions import ActiveCondition, ConditionType
 from core_table.table import VirtualTable
 from service.attack_resolver import AttackResult
 from service.combat_actions import available_combat_actions
@@ -853,6 +854,39 @@ def test_dm_sets_initiative_and_removes_combatant_outside_turn():
     assert set_result.applied[0]["result"]["value"] == 18
     assert remove_result.accepted is True
     assert len(CombatEngine.get_state("cmd").combatants) == 1
+
+
+@pytest.mark.parametrize('command_fields', [
+    {'type': 'remove_combatant'},
+    {'type': 'dm_override', 'override_type': 'set_hp', 'value': 0},
+])
+@pytest.mark.parametrize('outgoing_index', [0, 1])
+async def test_losing_current_actor_starts_successor_turn(command_fields, outgoing_index, monkeypatch):
+    state, first, second = _state()
+    state.current_turn_index = outgoing_index
+    outgoing, successor = (first, second) if outgoing_index == 0 else (second, first)
+    successor.has_action = successor.has_bonus_action = successor.has_reaction = False
+    successor.movement_remaining = 4
+    successor.is_dodging = successor.is_disengaging = True
+    successor.attacks_used_this_action = 1
+    condition = ActiveCondition('one-round', ConditionType.POISONED, 'test', 'rounds', 1)
+    successor.conditions = [condition]
+    monkeypatch.setattr(CombatEngine, 'persist', lambda _session: None)
+    service = CombatCommandService()
+    command = {**command_fields, 'actor_id': outgoing.combatant_id}
+
+    result = await service.apply_async(service.parse_envelope({
+        'sequence_id': 55, 'commands': [command],
+    }), _context())
+
+    assert result.accepted
+    assert state.get_current_combatant() is successor
+    assert state.round_number == 1 + outgoing_index
+    assert successor.conditions == ([condition] if outgoing_index == 0 else [])
+    assert successor.has_action and successor.has_bonus_action and successor.has_reaction
+    assert successor.movement_remaining == successor.movement_speed
+    assert not successor.is_dodging and not successor.is_disengaging
+    assert successor.attacks_used_this_action == 0
 
 
 def test_dm_skip_turn_requires_current_actor_and_advances_turn():

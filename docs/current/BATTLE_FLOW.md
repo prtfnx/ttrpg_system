@@ -492,7 +492,12 @@ Retaining a defeated actor in initiative does not grant action or planning contr
 When a roster edit or defeat status change moves the current actor to another
 index, the engine keeps that actor on turn and preserves spent resources. This
 applies to initiative re-sorting, removal of another combatant, and defeat or
-healing that changes the active roster.
+healing that changes the active roster. If the current actor is removed or
+excluded by `skip_defeated`, the next eligible actor starts a turn and refreshes
+their resources. Passing the end of initiative advances the round and ticks
+conditions, including when the last slots are skipped for surprise. If an
+opportunity attack defeats the mover, the held move is cancelled and the turn
+handoff is part of the same accepted command.
 
 Planning submissions use cryptographically random JavaScript-safe numeric
 identities across tabs and reloads. An acknowledgement clears only the action

@@ -189,4 +189,20 @@ describe('CombatDock', () => {
       }),
     ]);
   });
+
+  it.each([0, 1, 2])('uses the full initiative roster when defeated skipping is disabled at index %i', index => {
+    useCombatStore.setState({ combat });
+    const current = useCombatStore.getState().combat!;
+    const ada = current.combatants[0];
+    useCombatStore.setState({ combat: { ...current, settings: { ...current.settings, skip_defeated: false },
+      current_turn_index: index, combatants: [
+        { ...ada, combatant_id: 'fallen', entity_id: 'fallen-token', name: 'Fallen', is_defeated: true },
+        ada,
+        { ...ada, combatant_id: 'borin', entity_id: 'borin-token', name: 'Borin', controlled_by: ['9'] },
+      ] } });
+    render(<CombatDock />);
+    expect(screen.getByText(`${['Fallen', 'Ada', 'Borin'][index]}'s turn`)).toBeInTheDocument();
+    if (index === 1) expect(screen.getByRole('button', { name: 'Plan turn' })).toBeEnabled();
+    else expect(screen.queryByRole('button', { name: 'Plan turn' })).toBeNull();
+  });
 });

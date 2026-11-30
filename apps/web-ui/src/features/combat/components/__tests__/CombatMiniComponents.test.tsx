@@ -9,6 +9,7 @@ import { ActionPanel } from '../ActionPanel';
 import { ActionEconomyBar } from '../ActionEconomyBar';
 import { GameModeSwitch } from '../GameModeSwitch';
 import { TurnBanner } from '../TurnBanner';
+import { InitiativePanel } from '../InitiativePanel';
 
 const mockOptionalProtocol = { sendMessage: vi.fn() };
 
@@ -74,7 +75,11 @@ const baseCombat = {
   action_log: [],
   started_at: Date.now(),
   state_hash: 'hash1',
-  settings: {} as never,
+  settings: {
+    auto_roll_npc_initiative: true, auto_sort_initiative: true, skip_defeated: true,
+    allow_player_end_turn: true, show_npc_hp_to_players: 'descriptor', group_initiative: false,
+    ai_auto_act: false, death_saves_enabled: true, critical_hit_rule: 'double_dice',
+  },
 };
 
 beforeEach(() => {
@@ -88,6 +93,43 @@ beforeEach(() => {
     isPlanningMode: false,
     selectedSpriteId: null,
     sequenceId: 0,
+  });
+});
+
+describe('encounters that keep defeated actors in initiative', () => {
+  const makeEncounter = (index: number) => ({ ...baseCombat,
+    settings: { ...baseCombat.settings, skip_defeated: false }, current_turn_index: index,
+    combatants: [
+      makeCombatant({ combatant_id: 'fallen', name: 'Fallen', is_defeated: true, is_npc: false }),
+      makeCombatant({ combatant_id: 'ada', name: 'Ada', is_npc: false }),
+      makeCombatant({ combatant_id: 'borin', name: 'Borin', controlled_by: ['7'], is_npc: false }),
+    ],
+  });
+
+  it('does not show action resources or commands for a defeated current actor', () => {
+    useCombatStore.setState({ combat: makeEncounter(0) });
+    const { container } = render(<><ActionPanel /><ActionEconomyBar /></>);
+    expect(container).toBeEmptyDOMElement();
+    expect(mockOptionalProtocol.sendMessage).not.toHaveBeenCalled();
+  });
+
+  it('shows commands for the correct live actor and excludes defeated targets', () => {
+    useCombatStore.setState({ combat: makeEncounter(1) });
+    render(<><ActionPanel /><ActionEconomyBar /></>);
+    expect(screen.getByRole('button', { name: 'End Turn' })).toBeInTheDocument();
+    expect(screen.getByText('30ft')).toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: /Fallen/ })).toBeNull();
+  });
+
+  it.each([0, 1, 2])('marks the authoritative current initiative row at index %i', index => {
+    useCombatStore.setState({ combat: makeEncounter(index) });
+    render(<InitiativePanel />);
+    const names = ['Fallen', 'Ada', 'Borin'];
+    names.forEach((name, actorIndex) => {
+      const row = screen.getByText(name).closest('li');
+      if (actorIndex === index) expect(row).toHaveAttribute('aria-current', 'step');
+      else expect(row).not.toHaveAttribute('aria-current');
+    });
   });
 });
 

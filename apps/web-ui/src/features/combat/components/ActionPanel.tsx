@@ -7,6 +7,7 @@ import { useCombatCommands } from '../hooks/useCombatCommands';
 import { useCombatStore } from '../stores/combatStore';
 import { usePlanningStore } from '../stores/planningStore';
 import styles from './ActionPanel.module.css';
+import { getCurrentTurnCombatant } from '../services/combatTurnOrder';
 
 interface ActionPanelProps {
   onSelectTarget?: (action: 'attack' | 'help') => void;
@@ -37,17 +38,17 @@ export function ActionPanel({ onSelectTarget }: ActionPanelProps) {
 
   if (!combat || combat.phase !== 'active') return null;
 
-  const active = combat.combatants.filter((c) => !c.is_defeated);
-  const current = active[combat.current_turn_index % Math.max(active.length, 1)];
+  const current = getCurrentTurnCombatant(combat);
 
   if (
     !current
+    || current.is_defeated
     || (!dmMode && (userId === null || !current.controlled_by.includes(String(userId))))
   ) {
     return null;
   }
 
-  const targets = active.filter((combatant) => combatant.combatant_id !== current.combatant_id);
+  const targets = combat.combatants.filter((combatant) => !combatant.is_defeated && combatant.combatant_id !== current.combatant_id);
   const selectedTargetId = targets.some((target) => target.combatant_id === targetId)
     ? targetId : targets[0]?.combatant_id || '';
   const manual = dmMode && manualMode;

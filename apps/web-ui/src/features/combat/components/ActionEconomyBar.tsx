@@ -2,6 +2,7 @@ import styles from './ActionEconomyBar.module.css';
 import { useCombatStore } from '../stores/combatStore';
 import { useGameStore } from '@/store';
 import { isDM } from '@features/session/types/roles';
+import { getCurrentTurnCombatant } from '../services/combatTurnOrder';
 
 export function ActionEconomyBar() {
   const combat = useCombatStore((s) => s.combat);
@@ -11,10 +12,10 @@ export function ActionEconomyBar() {
 
   if (!combat || combat.phase !== 'active') return null;
 
-  const active = combat.combatants.filter((c) => !c.is_defeated);
-  const current = active[combat.current_turn_index % Math.max(active.length, 1)];
+  const current = getCurrentTurnCombatant(combat);
   if (
     !current
+    || current.is_defeated
     || (!dmMode && (userId === null || !current.controlled_by.includes(String(userId))))
   ) return null;
 

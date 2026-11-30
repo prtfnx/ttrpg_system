@@ -16,6 +16,7 @@ import { PlanRecoveryNotice } from './PlanRecoveryNotice';
 import { PlanningQueue } from './PlanningQueue';
 import styles from './CombatDock.module.css';
 import { usePlanningStore } from '../stores/planningStore';
+import { getCurrentTurnCombatant } from '../services/combatTurnOrder';
 
 export function CombatDock() {
   const combat = useCombatStore((state) => state.combat);
@@ -49,11 +50,8 @@ export function CombatDock() {
     );
   }
 
-  const activeCombatants = combat?.combatants.filter((combatant) => !combatant.is_defeated) ?? [];
-  const current = combat && activeCombatants.length > 0
-    ? activeCombatants[combat.current_turn_index % activeCombatants.length]
-    : null;
-  const canPlan = !!current && (
+  const current = getCurrentTurnCombatant(combat);
+  const canPlan = !!current && !current.is_defeated && (
     dmMode
     || (userId !== null && current.controlled_by.includes(String(userId)))
   );

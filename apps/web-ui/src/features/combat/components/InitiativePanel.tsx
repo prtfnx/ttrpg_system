@@ -7,6 +7,7 @@ import type { Combatant } from '../stores/combatStore';
 import { useCombatStore } from '../stores/combatStore';
 import { ConditionBadges } from './ConditionBadges';
 import styles from './InitiativePanel.module.css';
+import { getCurrentTurnCombatant } from '../services/combatTurnOrder';
 
 function HpBar({ c }: { c: Combatant }) {
   if (c.hp === null || c.max_hp === null || c.max_hp === 0) return null;
@@ -49,8 +50,7 @@ export function InitiativePanel() {
 
   if (!combat || combat.phase === 'inactive') return null;
 
-  const active = combat.combatants.filter((c) => !c.is_defeated);
-  const current = active[combat.current_turn_index % Math.max(active.length, 1)];
+  const current = getCurrentTurnCombatant(combat);
 
   const isControlledByMe = (c: Combatant) =>
     userId !== null && c.controlled_by.includes(String(userId));
@@ -75,6 +75,7 @@ export function InitiativePanel() {
         {combat.combatants.map((c) => (
           <li
             key={c.combatant_id}
+            aria-current={c.combatant_id === current?.combatant_id ? 'step' : undefined}
             className={[
               styles.item,
               c.combatant_id === current?.combatant_id ? styles.active : '',

@@ -190,6 +190,24 @@ describe('CombatDock', () => {
     ]);
   });
 
+  it('hides a stale movement preview when the turn changes to another token', () => {
+    useCombatStore.setState({ combat });
+    const encounter = useCombatStore.getState().combat!;
+    const ada = encounter.combatants[0];
+    const borin = { ...ada, combatant_id: 'combatant-2', entity_id: 'token-2', name: 'Borin' };
+    useCombatStore.setState({ combat: { ...encounter, combatants: [ada, borin] } });
+    render(<CombatDock />);
+    fireEvent.click(screen.getByRole('button', { name: 'Plan turn' }));
+    expect(screen.getByRole('button', { name: /confirm movement/i })).toBeInTheDocument();
+
+    act(() => useCombatStore.setState({ combat: { ...encounter, combatants: [ada, borin], current_turn_index: 1 } }));
+
+    expect(screen.getByText("Borin's turn")).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /confirm movement/i })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Plan turn' }));
+    expect(usePlanningStore.getState().selectedSpriteId).toBe('token-2');
+  });
+
   it.each([0, 1, 2])('uses the full initiative roster when defeated skipping is disabled at index %i', index => {
     useCombatStore.setState({ combat });
     const current = useCombatStore.getState().combat!;

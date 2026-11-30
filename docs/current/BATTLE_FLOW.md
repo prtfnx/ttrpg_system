@@ -514,8 +514,11 @@ The control displays the computed cost and destination. Confirmation queues the
 same snapped (or free-mode) endpoint and path; it does not resubmit the raw click.
 Exact source/destination coordinates survive the float32 WASM boundary. Further
 queued movement starts from that actor's previous queued endpoint and deducts
-its estimated cost. Scene/rule changes discard the displayed preview. There is
-no automatic Dash purchase and no movement-range heatmap in this control.
+its estimated cost. The queue compares only the current actor and table's
+planned spending against that actor's remaining movement. A movement preview
+requires an active turn with a matching controlled token on the encounter table.
+Turn, scene and rule changes discard incompatible previews. This control has
+no automatic Dash purchase or movement-range heatmap.
 
 Python and Rust measure each crossed terrain cell and carry alternating diagonal
 costs across waypoints. Terrain sampling and path search each have an 8192-step

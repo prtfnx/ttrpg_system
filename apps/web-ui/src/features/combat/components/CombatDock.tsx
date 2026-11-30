@@ -51,16 +51,17 @@ export function CombatDock() {
   }
 
   const current = getCurrentTurnCombatant(combat);
-  const canPlan = !!current && !current.is_defeated && (
+  const canPlan = combat?.phase === 'active' && !!current && !current.is_defeated && (
     dmMode
     || (userId !== null && current.controlled_by.includes(String(userId)))
   );
+  const planningCurrentTurn = canPlan && isPlanningMode && selectedSpriteId === current.entity_id;
   const actorMoves = plannedMoves.filter((action) => action.action_type === 'move'
     && action.actor_id === current?.combatant_id && action.table_id === combat?.table_id);
   const lastMove = actorMoves.at(-1);
   const plannedMovement = actorMoves.reduce((total, action) => total + (action.cost_ft ?? 0), 0);
-  const planningSprite = selectedSpriteId
-    ? sprites.find((sprite) => sprite.id === selectedSpriteId)
+  const planningSprite = planningCurrentTurn
+    ? sprites.find((sprite) => sprite.id === selectedSpriteId && sprite.tableId === combat.table_id)
     : undefined;
 
   return (
@@ -113,12 +114,12 @@ export function CombatDock() {
                     type="button"
                     disabled={Boolean(recoveryStatus)}
                     onClick={() => (
-                      isPlanningMode
+                      planningCurrentTurn
                         ? stopPlanning()
                         : startPlanning(current.entity_id)
                     )}
                   >
-                    {isPlanningMode ? 'Stop planning' : 'Plan turn'}
+                    {planningCurrentTurn ? 'Stop planning' : 'Plan turn'}
                   </button>
                 </div>
               )}
@@ -127,7 +128,7 @@ export function CombatDock() {
                   <InitiativePanel />
                 </div>
                 <div className={styles.actions}>
-                  {isPlanningMode && planningSprite && current && (
+                  {planningSprite && current && (
                     <MovementPlanner
                       spriteId={planningSprite.id}
                       tableId={combat.table_id}

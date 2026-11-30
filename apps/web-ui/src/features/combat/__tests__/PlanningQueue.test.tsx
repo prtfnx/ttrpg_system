@@ -12,6 +12,7 @@ vi.mock('../stores/combatStore', () => ({
 vi.mock('../components/PlanningQueue.module.css', () => ({ default: {} }));
 
 import { usePlanningStore } from '../stores/planningStore';
+import { useCombatStore } from '../stores/combatStore';
 import { PlanningQueue } from '../components/PlanningQueue';
 
 const mockRemoveAction = vi.fn();
@@ -28,7 +29,10 @@ function setup(overrides: Record<string, unknown> = {}) {
 }
 
 describe('PlanningQueue', () => {
-  beforeEach(() => vi.clearAllMocks());
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(useCombatStore).mockReturnValue(null);
+  });
 
   it('renders nothing when not in planning mode', () => {
     setup({ isPlanningMode: false, queue: [{ id: '1', label: 'Move' }] });
@@ -50,6 +54,27 @@ describe('PlanningQueue', () => {
     });
     render(<PlanningQueue />);
     expect(screen.getByText(/Move to/)).toBeInTheDocument();
+  });
+
+  it('summarizes the current actor’s available movement and excludes other plans', () => {
+    vi.mocked(useCombatStore).mockReturnValue({
+      table_id: 'battlefield', current_turn_index: 0, settings: { skip_defeated: true },
+      combatants: [
+        { combatant_id: 'fallen', is_defeated: true, movement_speed: 60 },
+        { combatant_id: 'ada', entity_id: 'ada-token', movement_speed: 30, movement_remaining: 12 },
+      ],
+    });
+    setup({ queue: [
+      { id: 'move', action_type: 'move', actor_id: 'ada', table_id: 'battlefield', label: 'Move', cost_ft: 15 },
+      { id: 'other-actor', action_type: 'move', actor_id: 'borin', table_id: 'battlefield', label: 'Peer move', cost_ft: 50 },
+      { id: 'other-table', action_type: 'move', actor_id: 'ada', table_id: 'town', label: 'Town move', cost_ft: 40 },
+    ] });
+
+    render(<PlanningQueue />);
+
+    expect(screen.getByText('15/12ft')).toBeInTheDocument();
+    expect(screen.getByText('Peer move')).toBeInTheDocument();
+    expect(screen.getByText('Town move')).toBeInTheDocument();
   });
 
   it('calls removeAction when remove button is clicked', async () => {

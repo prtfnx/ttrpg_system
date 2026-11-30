@@ -1,4 +1,5 @@
 import styles from './PlanningQueue.module.css';
+import { getCurrentTurnCombatant } from '../services/combatTurnOrder';
 import { usePlanningStore } from '../stores/planningStore';
 import { useCombatStore } from '../stores/combatStore';
 
@@ -19,23 +20,23 @@ const ACTION_ICONS: Record<string, string> = {
 };
 
 export function PlanningQueue() {
-  const { queue, removeAction, clearQueue, isPlanningMode } = usePlanningStore();
+  const { queue, removeAction, clearQueue, isPlanningMode, selectedSpriteId } = usePlanningStore();
   const combat = useCombatStore((s) => s.combat);
 
   if (!isPlanningMode || queue.length === 0) return null;
 
-  // Resource summary
-  const usedAction   = queue.some((a) => a.cost_type === 'action');
-  const usedBonus    = queue.some((a) => a.cost_type === 'bonus_action');
-  const usedReaction = queue.some((a) => a.cost_type === 'reaction');
-  const totalMove    = queue.filter((a) => a.action_type === 'move')
-                            .reduce((s, a) => s + (a.cost_ft ?? 0), 0);
-
-  const current = combat ? (() => {
-    const combatants = combat.combatants || [];
-    return combatants[combat.current_turn_index] ?? null;
-  })() : null;
-  const speedFt = current?.movement_speed ?? 30;
+  const current = getCurrentTurnCombatant(combat);
+  const actorActions = current && combat ? queue.filter((action) => {
+    const actorId = action.actor_id ?? selectedSpriteId;
+    return (actorId === current.combatant_id || actorId === current.entity_id)
+      && (action.table_id ?? combat.table_id) === combat.table_id;
+  }) : [];
+  const usedAction = actorActions.some((action) => action.cost_type === 'action');
+  const usedBonus = actorActions.some((action) => action.cost_type === 'bonus_action');
+  const usedReaction = actorActions.some((action) => action.cost_type === 'reaction');
+  const totalMove = actorActions.filter((action) => action.action_type === 'move')
+    .reduce((sum, action) => sum + (action.cost_ft ?? 0), 0);
+  const movementBudget = current?.movement_remaining ?? 0;
 
   return (
     <div className={styles.panel}>
@@ -57,14 +58,16 @@ export function PlanningQueue() {
         ))}
       </ul>
 
-      <div className={styles.footer}>
-        <span className={[styles.badge, usedAction   ? styles.used : ''].join(' ')}>Action</span>
-        <span className={[styles.badge, usedBonus    ? styles.used : ''].join(' ')}>Bonus</span>
-        <span className={[styles.badge, usedReaction ? styles.used : ''].join(' ')}>React</span>
-        <span className={[styles.moveBadge, totalMove > speedFt ? styles.overBudget : ''].join(' ')}>
-          {Math.round(totalMove)}/{speedFt}ft
-        </span>
-      </div>
+      {current && !current.is_defeated && (
+        <div className={styles.footer}>
+          <span className={[styles.badge, usedAction ? styles.used : ''].join(' ')}>Action</span>
+          <span className={[styles.badge, usedBonus ? styles.used : ''].join(' ')}>Bonus</span>
+          <span className={[styles.badge, usedReaction ? styles.used : ''].join(' ')}>React</span>
+          <span className={[styles.moveBadge, totalMove > movementBudget ? styles.overBudget : ''].join(' ')}>
+            {Math.round(totalMove)}/{movementBudget}ft
+          </span>
+        </div>
+      )}
     </div>
   );
 }

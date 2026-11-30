@@ -83,6 +83,26 @@ describe('MovementPlanner', () => {
     expect(onConfirm).not.toHaveBeenCalled();
   });
 
+  it('cancels the replaced request and the request still pending when it unmounts', () => {
+    const startGhost = vi.mocked(planningService.startGhost);
+    startGhost.mockImplementationOnce(() => new Promise(() => {}));
+    startGhost.mockImplementationOnce(() => new Promise(() => {}));
+    const { unmount } = render(<><canvas data-testid="game-canvas" /><MovementPlanner {...baseProps} /></>);
+    const canvas = screen.getByTestId('game-canvas');
+
+    fireEvent.click(canvas, { clientX: 25, clientY: 50 });
+    const first = startGhost.mock.lastCall?.[6];
+    expect(first?.aborted).toBe(false);
+    fireEvent.click(canvas, { clientX: 50, clientY: 75 });
+    const second = startGhost.mock.lastCall?.[6];
+    expect(first?.aborted).toBe(true);
+    expect(second?.aborted).toBe(false);
+
+    unmount();
+    expect(second?.aborted).toBe(true);
+    expect(planningService.clearGhost).toHaveBeenCalledWith('spr1');
+  });
+
   it('shows hint text', () => {
     render(<MovementPlanner {...baseProps} />);
     expect(screen.getByText(/Click on canvas/)).toBeInTheDocument();

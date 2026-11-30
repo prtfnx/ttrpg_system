@@ -29,14 +29,15 @@ export function MovementPlanner({ spriteId, realX, realY, speedFt = 30, tableId,
 
   // Preview exactly the route that will be submitted.
   useEffect(() => {
-    let requestId = 0;
-    let disposed = false;
+    let pending: AbortController | undefined;
     setPreview(null);
     setError(null);
     const canvas = document.querySelector<HTMLCanvasElement>('canvas[data-testid="game-canvas"]');
     const handleCanvasClick = async (event: MouseEvent) => {
       if (!canvas || (tableId && tableId !== activeTableId)) return;
-      const currentRequest = ++requestId;
+      pending?.abort();
+      const request = new AbortController();
+      pending = request;
       setPreview(null);
       event.preventDefault();
       event.stopPropagation();
@@ -57,9 +58,11 @@ export function MovementPlanner({ spriteId, realX, realY, speedFt = 30, tableId,
         targetX,
         targetY,
         speedFt,
+        request.signal,
       );
+      if (request.signal.aborted) return;
       const ghost = await planningService.getGhost(spriteId);
-      if (disposed || currentRequest !== requestId) return;
+      if (request.signal.aborted) return;
       if (!ghost || !Number.isFinite(costFt) || ghost.path.length < 2 || ghost.path.length > 1000) {
         setError('No clear path is available for this move.'); return;
       }
@@ -68,7 +71,7 @@ export function MovementPlanner({ spriteId, realX, realY, speedFt = 30, tableId,
     };
     canvas?.addEventListener('click', handleCanvasClick, true);
     return () => {
-      disposed = true;
+      pending?.abort();
       canvas?.removeEventListener('click', handleCanvasClick, true);
       planningService.clearGhost(spriteId);
     };

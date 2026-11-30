@@ -123,6 +123,22 @@ describe('planningService', () => {
     expect(cost).toBe(10);
   });
 
+  it('does not draw a preview cancelled while WASM initializes', async () => {
+    let finishInitialize!: () => void;
+    runtimeMock.initialize.mockReturnValueOnce(new Promise<void>((resolve) => {
+      finishInitialize = resolve;
+    }));
+    const request = new AbortController();
+    const preview = planningService.startGhost('s1', 0, 0, 100, 100, 30, request.signal);
+
+    request.abort();
+    await planningService.clearGhost('s1');
+    finishInitialize();
+
+    expect(await preview).toBe(Infinity);
+    expect(mockManager.start_ghost).not.toHaveBeenCalled();
+  });
+
   it('startGhost returns cached cost when cell unchanged', async () => {
     await planningService.startGhost('s1', 0, 0, 100, 100, 30);
     mockManager.start_ghost.mockReturnValue(99);

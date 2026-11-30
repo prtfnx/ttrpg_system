@@ -78,9 +78,12 @@ export const planningService = {
     (await getManager())?.set_obstacles(obstaclesJson);
   },
 
-  async startGhost(spriteId: string, realX: number, realY: number, previewX: number, previewY: number, speedFt: number): Promise<number> {
+  async startGhost(
+    spriteId: string, realX: number, realY: number, previewX: number, previewY: number,
+    speedFt: number, signal?: AbortSignal,
+  ): Promise<number> {
     const m = await getManager();
-    if (!m) return Infinity;
+    if (!m || signal?.aborted) return Infinity;
     const x = snapToGrid ? Math.floor(previewX / gridSize) : previewX;
     const y = snapToGrid ? Math.floor(previewY / gridSize) : previewY;
     const key = JSON.stringify([x, y, realX, realY, speedFt]);

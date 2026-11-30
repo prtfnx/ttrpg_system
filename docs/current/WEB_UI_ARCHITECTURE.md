@@ -141,6 +141,9 @@ turn index selects no actor. DM rosters retain hidden actors for indexing and
 inspection; player visibility is enforced by the server projection. Initiative
 marks the current entry with `aria-current="step"`. Defeated entries retained by
 the encounter setting do not receive action controls or eligible saved plans.
+Movement preview requests are cancelled when replaced or when the planner
+unmounts. A request waiting for WASM initialization checks cancellation before
+publishing its ghost.
 
 ## Combat plan recovery ownership
 

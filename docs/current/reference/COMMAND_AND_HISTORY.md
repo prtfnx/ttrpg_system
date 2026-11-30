@@ -100,7 +100,11 @@ command. Commit failure does not publish a table or advance history.
 
 `canvas_command_journal` stores per-actor, per-table deltas. Undo checks only the
 affected objects, so unrelated remote edits survive. A changed affected object
-blocks undo without advancing history. Paint comparisons ignore monotonically
+blocks undo without advancing history. Conflict comparisons accept exact numeric
+equivalents such as `10` and `10.0`, so a database FLOAT reload does not block
+undo/redo of an unchanged sprite. This comparison preserves boolean types,
+large integer precision and every actual numeric difference; request identity
+hashes keep their existing encoding. Paint comparisons ignore monotonically
 increasing version/update timestamps, but retain content and provenance checks.
 Restoring a deletion preserves creator, creation time, order and sprite controls.
 Restored paint creation timestamps normalize to naive UTC before database writes;

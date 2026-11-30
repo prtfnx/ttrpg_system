@@ -51,6 +51,21 @@ def encoded(value: Any) -> bytes:
         raise CanvasRejected("invalid_payload", "Canvas commands require finite JSON values") from exc
 
 
+def _normalize_history_numbers(value: Any) -> Any:
+    """Database FLOAT reloads must not make integral JSON numbers conflict.
+
+    Preserve exact numeric values and boolean types; never round geometry or
+    change the encoding used for operation identities and request hashes.
+    """
+    if isinstance(value, float) and value.is_integer():
+        return int(value)
+    if isinstance(value, dict):
+        return {key: _normalize_history_numbers(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_normalize_history_numbers(item) for item in value]
+    return value
+
+
 def sprite_transform(entity: Entity) -> dict:
     return {
         "x": entity.position[0],
@@ -476,7 +491,9 @@ class CanvasCommandService:
                         return {**value, "metadata": metadata}
                 return value
 
-            if encoded(content(current)) != encoded(content(expected)):
+            current_content = _normalize_history_numbers(content(current))
+            expected_content = _normalize_history_numbers(content(expected))
+            if encoded(current_content) != encoded(expected_content):
                 raise CanvasRejected(
                     "history_conflict", "An affected object changed; history cannot overwrite another edit"
                 )

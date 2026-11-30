@@ -211,5 +211,17 @@ eligible restored plan.
 Validation passed 337 combat server tests and the full frontend suite (3577
 tests). TypeScript, changed-source ESLint, repository-wide Ruff and full Mypy
 pass. Pinned Pyright reports zero errors and warnings across 439 files.
-PostgreSQL CI exposed a separate sprite-history restart conflict that is under
-investigation; no local PostgreSQL test database is configured.
+PostgreSQL CI exposed a separate sprite-history restart conflict: integer-valued
+rotations reloaded from FLOAT columns compared differently against JSON integer
+journal values. History now compares exact numeric equivalents, preserving
+boolean distinctions, integer precision and actual geometry changes. Operation
+identity and request hashing retain their existing encoding. A local regression
+reloads the database before every undo and redo; the PostgreSQL gate now covers
+redo as well as undo.
+
+All 107 canvas/history tests pass, including five new reload/conflict cases. The
+full server run passed 2893 tests with 125 environment skips; its one no-op test
+fixture was corrected and verified in the focused history run. Ruff, full Mypy,
+Pyright, generated protocol freshness and documentation checks pass. PostgreSQL
+execution remains pending an isolated test database; the original CI failure was
+reproduced and repaired locally using database reloads.

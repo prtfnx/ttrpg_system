@@ -1,6 +1,7 @@
 """Legacy editor writes share durable history without reversing combat/stat edits."""
 import copy
 import json
+import math
 import uuid
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
@@ -361,3 +362,46 @@ def test_sprite_edit_only_updates_affected_rows(editor, unrelated_count):
             for row in db.query(models.Entity).all() if row.sprite_id != "text")
         loaded, ok = crud.load_table_from_db(db, str(table.table_id))
         assert ok and loaded is not None and loaded.to_dict() == staged.to_dict()
+
+
+def test_bulk_rotation_history_survives_database_reload_for_each_undo_and_redo(editor):
+    service, table, factory, scope, _, history = editor
+    commands = []
+    staged = table
+    for angle in range(1, 11):
+        before = staged.to_dict()
+        staged = copy.deepcopy(staged)
+        staged.find_entity_by_sprite_id("text").rotation = angle
+        commands.append(dict(scope=scope(MessageType.SPRITE_ROTATE, rotation=angle),
+            before_snapshot=before, staged=staged))
+    service.persist_many(commands)
+    for mode, angles in [("undo", range(9, -1, -1)), ("redo", range(1, 11))]:
+        for angle in angles:
+            with factory() as db:
+                loaded, ok = crud.load_table_from_db(db, str(table.table_id))
+                assert ok and loaded is not None
+            table.__dict__.update(loaded.__dict__)
+            assert history(mode).receipt["success"]
+            assert table.find_entity_by_sprite_id("text").rotation == angle
+
+
+@pytest.mark.parametrize("field,original,changed", [
+    ("rotation", 0, math.nextafter(10.0, math.inf)),
+    ("aura_color", "#ffffff", "#000000"),
+    ("obstacle_data", {"enabled": False}, {"enabled": 0}),
+    ("obstacle_data", {"value": 9_007_199_254_740_993}, {"value": 9_007_199_254_740_992.0}),
+])
+def test_numeric_history_equivalence_does_not_erase_real_conflicts(editor, field, original, changed):
+    service, table, factory, scope, _, history = editor
+    setattr(table.find_entity_by_sprite_id("text"), field, original)
+    staged = copy.deepcopy(table)
+    staged.find_entity_by_sprite_id("text").rotation = 10
+    service.persist(scope=scope(MessageType.SPRITE_ROTATE, rotation=10),
+        before_snapshot=table.to_dict(), staged=staged)
+    table.__dict__.update(staged.__dict__)
+    setattr(table.find_entity_by_sprite_id("text"), field, changed)
+    with pytest.raises(CanvasRejected, match="another edit"):
+        history("undo")
+    with factory() as db:
+        assert db.query(models.CanvasCommandJournal).one().state == "applied"
+        assert db.query(models.Entity).one().rotation == 10

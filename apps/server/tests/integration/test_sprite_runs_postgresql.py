@@ -53,9 +53,10 @@ def test_bulk_journal_uses_one_insert_and_retains_restart_undo_and_retry(scene):
     assert len(inserts) == 1 and all(receipt["can_undo"] for receipt in receipts)
     replay = SpriteEditorCommandService(factory).replay(batch[-1]["scope"])
     assert replay is not None and replay["resync_required"]
-    for expected in range(9, -1, -1):
-        scene["execute"](scene["command"]("undo"))
-        assert scene["load"]().find_entity_by_sprite_id("original").rotation == expected
+    for mode, angles in [("undo", range(9, -1, -1)), ("redo", range(1, 11))]:
+        for expected in angles:
+            scene["execute"](scene["command"](mode))
+            assert scene["load"]().find_entity_by_sprite_id("original").rotation == expected
     with factory() as db:
         assert db.query(models.CanvasCommandJournal).filter_by(kind="sprite").count() == 10
 

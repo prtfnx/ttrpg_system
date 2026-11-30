@@ -216,6 +216,59 @@ def test_remove_combatant():
     assert len(state.combatants) == 1
 
 
+def test_removing_an_earlier_actor_keeps_the_current_turn():
+    state = CombatEngine.start_combat('sess1', 't1', ['e1', 'e2', 'e3'])
+    earlier, current, later = state.combatants
+    CombatEngine.next_turn('sess1')
+    current.movement_remaining = 12
+
+    assert CombatEngine.remove_combatant('sess1', earlier.combatant_id)
+
+    assert state.get_current_combatant() is current
+    assert state.current_turn_index == 0
+    assert current.movement_remaining == 12
+    advanced = CombatEngine.next_turn('sess1')
+    assert advanced is not None
+    assert advanced['combatant_id'] == later.combatant_id
+
+
+def test_resorting_initiative_keeps_the_current_turn():
+    state = CombatEngine.start_combat('sess1', 't1', [])
+    first = CombatEngine.add_combatant('sess1', 'e1', initiative=20)
+    current = CombatEngine.add_combatant('sess1', 'e2', initiative=15)
+    later = CombatEngine.add_combatant('sess1', 'e3', initiative=10)
+    assert first and current and later
+    CombatEngine.next_turn('sess1')
+    current.has_action = False
+
+    assert CombatEngine.set_initiative('sess1', later.combatant_id, 22)
+
+    assert state.combatants == [later, first, current]
+    assert state.get_current_combatant() is current
+    assert state.current_turn_index == 2
+    assert not current.has_action
+
+
+@pytest.mark.parametrize('skip_defeated', [False, True])
+def test_defeat_and_healing_of_an_earlier_actor_keep_the_current_turn(skip_defeated):
+    state = CombatEngine.start_combat('sess1', 't1', ['e1', 'e2', 'e3'])
+    state.settings.skip_defeated = skip_defeated
+    earlier, current, _later = state.combatants
+    earlier.is_npc = True
+    earlier.hp = earlier.max_hp = 10
+    CombatEngine.next_turn('sess1')
+    current.has_action = False
+
+    assert CombatEngine.apply_damage('sess1', earlier.combatant_id, earlier.hp)['defeated']
+    assert state.get_current_combatant() is current
+    assert state.current_turn_index == (0 if skip_defeated else 1)
+
+    assert CombatEngine.apply_healing('sess1', earlier.combatant_id, 1)['new_hp'] == 1
+    assert state.get_current_combatant() is current
+    assert state.current_turn_index == 1
+    assert not current.has_action
+
+
 def test_dm_revert_last_action():
     state = CombatEngine.start_combat('sess1', 't1', ['e1'])
     cid = state.combatants[0].combatant_id

@@ -489,6 +489,10 @@ turn. Defeated actors are excluded from both turn rosters only when
 `settings.skip_defeated` is enabled (the default). When disabled, source, public
 and browser rosters retain those entries so the current actor remains aligned.
 Retaining a defeated actor in initiative does not grant action or planning controls.
+When a roster edit or defeat status change moves the current actor to another
+index, the engine keeps that actor on turn and preserves spent resources. This
+applies to initiative re-sorting, removal of another combatant, and defeat or
+healing that changes the active roster.
 
 Planning submissions use cryptographically random JavaScript-safe numeric
 identities across tabs and reloads. An acknowledgement clears only the action

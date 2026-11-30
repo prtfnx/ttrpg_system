@@ -185,13 +185,13 @@ class CombatEngine:
         state = cls._active.get(session_id)
         if not state:
             return False
-        before = len(state.combatants)
-        state.combatants = [c for c in state.combatants if c.combatant_id != combatant_id]
-        # Adjust index if needed
-        active = state.active_combatants()
-        if active:
-            state.current_turn_index %= len(active)
-        return len(state.combatants) < before
+        remaining = [c for c in state.combatants if c.combatant_id != combatant_id]
+        if len(remaining) == len(state.combatants):
+            return False
+        current = state.get_current_combatant()
+        state.combatants = remaining
+        cls._reindex_current_turn(state, current)
+        return True
 
     # ── Initiative ──────────────────────────────────────────────────────────
 
@@ -204,10 +204,12 @@ class CombatEngine:
             if c.combatant_id == combatant_id:
                 c.initiative = value
                 if state.settings.auto_sort_initiative:
+                    current = state.get_current_combatant()
                     state.combatants.sort(
                         key=lambda x: (x.initiative or 0, x.initiative_modifier),
                         reverse=True,
                     )
+                    cls._reindex_current_turn(state, current)
                 return True
         return False
 
@@ -224,6 +226,24 @@ class CombatEngine:
         return None
 
     # ── Turn Management ─────────────────────────────────────────────────────
+
+    @staticmethod
+    def _reindex_current_turn(state: CombatState, current: Combatant | None) -> None:
+        """Keep the same actor on turn while that actor remains in the roster."""
+        active = state.active_combatants()
+        for index, actor in enumerate(active):
+            if actor is current:
+                state.current_turn_index = index
+                return
+        state.current_turn_index = state.current_turn_index % len(active) if active else 0
+
+    @classmethod
+    def _set_defeated(cls, state: CombatState, actor: Combatant, defeated: bool) -> None:
+        if actor.is_defeated == defeated:
+            return
+        current = state.get_current_combatant()
+        actor.is_defeated = defeated
+        cls._reindex_current_turn(state, current)
 
     @classmethod
     def next_turn(cls, session_id: str) -> dict | None:
@@ -307,7 +327,7 @@ class CombatEngine:
             c.hp = max(0, c.hp - actual)
             # Downed ≠ defeated when death saves are on — let roll_death_save handle it
             if c.hp == 0 and (not state.settings.death_saves_enabled or c.is_npc):
-                c.is_defeated = True
+                cls._set_defeated(state, c, True)
             result: dict = {'new_hp': c.hp, 'temp_hp': c.temp_hp, 'absorbed': absorbed, 'defeated': c.is_defeated}
             # Concentration saving throw (Con save, DC = max(10, damage/2))
             if actual > 0 and c.concentration_spell:
@@ -331,7 +351,7 @@ class CombatEngine:
         for c in state.combatants:
             if c.combatant_id == combatant_id:
                 c.hp = min(c.max_hp, c.hp + amount)
-                c.is_defeated = c.hp <= 0
+                cls._set_defeated(state, c, c.hp <= 0)
                 return {'new_hp': c.hp}
         return {'error': 'not found'}
 
@@ -345,7 +365,7 @@ class CombatEngine:
         for c in state.combatants:
             if c.combatant_id == combatant_id:
                 c.hp = max(0, min(c.max_hp, hp))
-                c.is_defeated = c.hp <= 0
+                cls._set_defeated(state, c, c.hp <= 0)
                 return True
         return False
 
@@ -417,7 +437,7 @@ class CombatEngine:
                 c.has_action = snap.get('has_action', c.has_action)
                 c.has_bonus_action = snap.get('has_bonus_action', c.has_bonus_action)
                 c.movement_remaining = snap.get('movement_remaining', c.movement_remaining)
-                c.is_defeated = c.hp <= 0
+                cls._set_defeated(state, c, c.hp <= 0)
                 break
         return True
 
@@ -444,7 +464,7 @@ class CombatEngine:
             roll = DiceEngine.roll('1d20').total
             if roll == 20:
                 c.hp = 1
-                c.is_defeated = False
+                cls._set_defeated(state, c, False)
                 c.death_save_successes = 0
                 c.death_save_failures = 0
                 return {'roll': roll, 'result': 'stabilized', 'combatant_id': combatant_id}
@@ -455,7 +475,7 @@ class CombatEngine:
             else:
                 c.death_save_successes += 1
             if c.death_save_failures >= 3:
-                c.is_defeated = True
+                cls._set_defeated(state, c, True)
                 return {'roll': roll, 'result': 'dead', 'combatant_id': combatant_id,
                         'successes': c.death_save_successes, 'failures': c.death_save_failures}
             if c.death_save_successes >= 3:

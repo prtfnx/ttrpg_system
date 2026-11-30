@@ -4,7 +4,7 @@ Audience: contributors reviewing server, React and Rust/WASM correctness.
 
 Status: current.
 
-Last source audit: 2026-11-26
+Last source audit: 2026-11-27
 
 The 17 November review found 20 concrete defects across command authority,
 state restoration, movement, public state projection and rendering. The table
@@ -78,10 +78,9 @@ Read [Battle flow](BATTLE_FLOW.md), [Combat commands](reference/COMBAT_COMMANDS.
 - Legacy chat rows are not rewritten, but read projection now ignores their
   client-controlled authority fields. New typed roll events use a separate
   server-owned column; old unverified rolls preserve their plain text.
-- PostgreSQL concurrency/fencing checks require an isolated PostgreSQL database.
-  The local environment has no configured test URL or runnable local server.
-  CI now also requires the existing sprite-batch durability suite to execute;
-  local SQLite passes do not establish PostgreSQL properties.
+- PostgreSQL concurrency and fencing checks use an isolated PostgreSQL database.
+  The required gate includes sprite-batch durability. It passed on an isolated
+  local PostgreSQL 17 instance on 27 November 2026.
 
 ## Validation
 
@@ -223,5 +222,25 @@ All 107 canvas/history tests pass, including five new reload/conflict cases. The
 full server run passed 2893 tests with 125 environment skips; its one no-op test
 fixture was corrected and verified in the focused history run. Ruff, full Mypy,
 Pyright, generated protocol freshness and documentation checks pass. PostgreSQL
-execution remains pending an isolated test database; the original CI failure was
-reproduced and repaired locally using database reloads.
+verification for this batch was completed on 27 November. The original CI failure
+was reproduced and repaired locally using database reloads.
+
+
+## Planning and engine follow-up, 27 November 2026
+
+The planning queue now shows the current actor's remaining movement and scopes
+planned spending to that actor and table. The movement preview closes when the
+selected token no longer owns the turn. A replaced or closed preview cancels
+its pending request before WASM can publish a late ghost.
+
+The combat engine keeps the current actor and their spent resources when
+initiative sorting, another combatant's removal, or a defeat status change
+shifts the turn index. Regressions cover the roster with and without defeated
+actors, and the next turn after removal.
+
+Validation passed all 3581 frontend tests and 2898 server tests (125 environment
+skips in the SQLite run). The full integration gate passed all 136 cases with
+zero skips using an isolated PostgreSQL 17.12 instance. It verified migrations,
+receipt and writer fencing, and the prior sprite undo/redo failure after reload.
+TypeScript, changed-file ESLint, Ruff, Mypy, Pyright, current documentation and
+protocol generation checks passed.

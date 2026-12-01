@@ -196,6 +196,7 @@ class CombatCommandContext:
     command_count: int = 1
     mover_role: Callable[[int], str | None] | None = None
     resume_context: Callable[[str, int], Any] | None = None
+    allow_player_end_turn: bool = True
 
 
 @dataclass
@@ -1178,6 +1179,10 @@ class CombatCommandService:
             return None
         if context.user_id is None or str(context.user_id) not in current.controlled_by:
             return "You do not control this combatant"
+        if command.type == CombatCommandType.END_TURN and (
+            not context.allow_player_end_turn or not state.settings.allow_player_end_turn
+        ):
+            return "Players cannot end turns under the current rules"
         return None
 
     @staticmethod

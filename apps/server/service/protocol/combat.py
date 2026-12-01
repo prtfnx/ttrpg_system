@@ -3,6 +3,7 @@ import contextvars
 import json
 import secrets
 import time
+from dataclasses import replace
 from typing import Any
 
 from core_table.protocol import Message, MessageType
@@ -11,7 +12,7 @@ from core_table.table import VirtualTable
 from database.crud import get_game_mode, get_session_rules_json
 from database.database import SessionLocal
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
-from service.combat_command_service import CombatCommandContext, CombatCommandService
+from service.combat_command_service import CombatCommandContext, CombatCommandService, CombatCommandType
 from service.combat_movement import CombatMovementDraft
 from service.combat_persistence_service import CombatCommitOutcomeUnknown, CombatPersistenceService
 from service.combat_state_presenter import CombatStatePresenter
@@ -386,7 +387,6 @@ class _CombatMixin(_ProtocolBase):
         return Message(response_type, result.to_dict())
 
     async def _apply_combat_envelope(self, service, envelope, msg, client_id, *, internal_expiry=False):
-        from service.combat_command_service import CombatCommandType
         from service.combat_engine import CombatEngine
 
         if not any(command.type in {CombatCommandType.MOVE, CombatCommandType.RESOLVE_OPPORTUNITY_ATTACK,
@@ -430,8 +430,18 @@ class _CombatMixin(_ProtocolBase):
     async def _run_combat_envelope(self, service, envelope, msg, client_id, draft=None, *, internal_expiry=False):
         context = self._combat_command_context(msg, client_id, draft)
         if internal_expiry:
-            from dataclasses import replace
             context = replace(context, internal_expiry=True, client_id='__reactions__', user_id=None)
+        elif not is_dm(context.role) and any(command.type == CombatCommandType.END_TURN for command in envelope.commands):
+            cached = self._rules_cache.get(context.session_code)
+            if cached is None:
+                from service.canvas_persistence_service import load_movement_policy
+
+                rules, mode = await run_blocking(load_movement_policy, context.session_code)
+                rules = rules or SessionRules.defaults(context.session_code)
+                self._rules_cache[context.session_code] = (rules, mode)
+            else:
+                rules = cached[0]
+            context = replace(context, allow_player_end_turn=rules.allow_player_end_turn)
         return await service.apply_async(envelope, context)
 
     def _combat_command_context(self, msg, client_id, draft=None, role_override=None, user_override=None):

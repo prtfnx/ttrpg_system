@@ -237,7 +237,10 @@ Normal turn commands:
 - `end_turn`.
 
 For normal turn commands, the actor must be the current combatant. Non-DM users
-must also control that combatant.
+must also control that combatant. For `end_turn`, the session and encounter
+must both allow players to end turns. The protocol uses the current session
+rules, loading them from storage if the session cache is cold. A DM can still
+end or skip the current turn.
 
 ## Server result messages
 

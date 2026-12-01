@@ -286,6 +286,47 @@ class TestCombatCommand:
         assert resp.data["accepted"] is False
         assert resp.data["sequence_id"] == 10
 
+    @pytest.mark.parametrize('restriction', ['cached_session', 'stored_session', 'encounter'])
+    async def test_end_turn_setting_blocks_player_and_allows_dm(self, restriction, monkeypatch):
+        monkeypatch.setattr(CombatEngine, '_active', {})
+        monkeypatch.setattr(CombatEngine, 'persist', lambda _session: None)
+        state = CombatEngine.start_combat('TST', 't1', ['sprite-a', 'sprite-b'])
+        actor, successor = state.combatants
+        actor.controlled_by = ['1']
+        proto = _ProtoStub(client_info={
+            'c1': {'user_id': 1, 'role': 'player'},
+            'dm': {'user_id': 2, 'role': 'owner'},
+        })
+        if restriction == 'encounter':
+            state.settings.allow_player_end_turn = False
+        elif restriction == 'cached_session':
+            proto._rules_cache['TST'][0].allow_player_end_turn = False
+        else:
+            proto._rules_cache.clear()
+            rules = SessionRules.defaults('TST')
+            rules.allow_player_end_turn = False
+            monkeypatch.setattr('service.canvas_persistence_service.load_movement_policy',
+                                lambda _code: (rules, 'combat'))
+        command = {'type': 'end_turn', 'actor_id': actor.combatant_id}
+
+        denied = await proto.handle_combat_command(Message(MessageType.COMBAT_COMMAND, {
+            'sequence_id': 21, 'commands': [command],
+        }), 'c1')
+
+        assert denied.type == MessageType.ACTION_REJECTED
+        assert 'end turns' in denied.data['reason']
+        current = CombatEngine.get_state('TST')
+        assert current is not None and current.get_current_combatant() is not None
+        assert current.current_turn_index == 0
+
+        allowed = await proto.handle_combat_command(Message(MessageType.COMBAT_COMMAND, {
+            'sequence_id': 22, 'commands': [command],
+        }), 'dm')
+        assert allowed.type == MessageType.ACTION_RESULT
+        final = CombatEngine.get_state('TST')
+        assert final is not None
+        assert final.is_combatant_turn(successor.combatant_id)
+
     async def test_attack_command_applies_and_broadcasts_result(self):
         CombatEngine._active.pop("TST", None)
         state = CombatEngine.start_combat(

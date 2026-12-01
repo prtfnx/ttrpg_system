@@ -466,8 +466,8 @@ class CombatEngine:
         for c in state.combatants:
             if c.combatant_id != combatant_id:
                 continue
-            if c.hp > 0:
-                return None  # not downed
+            if c.hp > 0 or c.is_defeated:
+                return None
             roll = DiceEngine.roll('1d20').total
             if roll == 20:
                 c.hp = 1

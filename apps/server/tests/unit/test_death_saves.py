@@ -72,6 +72,19 @@ def test_dst_3_failures_kill():
     assert state.combatants[0].is_defeated
 
 
+def test_defeated_combatant_cannot_roll_another_death_save():
+    state, cid = _downed()
+    actor = state.combatants[0]
+    actor.is_defeated = True
+    actor.death_save_failures = 3
+    with patch('service.combat_engine.DiceEngine.roll') as roll:
+        roll.return_value.total = 20
+        assert CombatEngine.roll_death_save('s', cid) is None
+        roll.assert_not_called()
+    assert actor.hp == 0 and actor.is_defeated
+    assert actor.death_save_failures == 3
+
+
 def test_dst_nat20_heals_to_1hp():
     _, cid = _downed()
     with patch('service.combat_engine.DiceEngine.roll') as mock:

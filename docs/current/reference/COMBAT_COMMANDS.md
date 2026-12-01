@@ -240,7 +240,10 @@ For normal turn commands, the actor must be the current combatant. Non-DM users
 must also control that combatant. For `end_turn`, the session and encounter
 must both allow players to end turns. The protocol uses the current session
 rules, loading them from storage if the session cache is cold. A DM can still
-end or skip the current turn.
+end or skip the current turn. The initiative panel lets DMs skip a defeated
+current actor retained by `skip_defeated: false`, or remove them from combat.
+`roll_death_save` requires a downed, undefeated actor and enabled encounter
+death saves. A defeated actor is rejected before rolling.
 
 ## Server result messages
 

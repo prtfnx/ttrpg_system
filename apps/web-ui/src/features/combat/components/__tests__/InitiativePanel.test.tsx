@@ -252,6 +252,33 @@ describe('InitiativePanel', () => {
     expect(screen.getByTitle('Roll death save')).toBeInTheDocument();
   });
 
+  it.each(['defeated', 'disabled'])('hides death saves when the active combatant is %s', reason => {
+    useCombatStore.setState({ combat: { ...baseCombat,
+      combatants: [{ ...baseCombatant, hp: 0, is_defeated: reason === 'defeated' }],
+      settings: { ...baseCombat.settings, skip_defeated: false, death_saves_enabled: reason !== 'disabled' },
+    } });
+
+    render(<InitiativePanel />);
+
+    expect(screen.queryByTitle('Roll death save')).not.toBeInTheDocument();
+  });
+
+  it('lets a DM skip or remove a defeated actor retained in initiative', () => {
+    useCombatStore.setState({ combat: { ...baseCombat,
+      combatants: [{ ...baseCombatant, hp: 0, is_defeated: true }],
+      settings: { ...baseCombat.settings, skip_defeated: false },
+    } });
+
+    render(<InitiativePanel />);
+
+    expect(screen.getByTitle('Remove')).toBeEnabled();
+    fireEvent.click(screen.getByTitle('Skip turn'));
+    expect(mockSend).toHaveBeenCalledWith(expect.objectContaining({
+      type: 'combat_command',
+      data: expect.objectContaining({ commands: [{ type: 'skip_turn', actor_id: 'c1' }] }),
+    }));
+  });
+
   it('click death save sends a canonical command', () => {
     useCombatStore.setState({
       combat: {

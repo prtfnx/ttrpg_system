@@ -4,7 +4,7 @@ Audience: contributors reviewing server, React and Rust/WASM correctness.
 
 Status: current.
 
-Last source audit: 2026-11-27
+Last source audit: 2026-11-30
 
 The 17 November review found 20 concrete defects across command authority,
 state restoration, movement, public state projection and rendering. The table
@@ -244,3 +244,20 @@ zero skips using an isolated PostgreSQL 17.12 instance. It verified migrations,
 receipt and writer fencing, and the prior sprite undo/redo failure after reload.
 TypeScript, changed-file ESLint, Ruff, Mypy, Pyright, current documentation and
 protocol generation checks passed.
+
+
+## Turn handoff and controls, 30 November 2026
+
+Removal or defeat of the current actor now initializes the successor's turn.
+If initiative wraps, conditions tick once and the round advances, including
+when surprise skips the remaining slots. A fatal opportunity attack cancels
+the held move and starts the successor's turn within the same command.
+
+The command handler and browser enforce both the session and encounter settings
+for player End Turn. The initiative panel exposes DM skip and remove controls
+for defeated entries. Defeated actors cannot roll a death save, and the panel
+respects the encounter's death-save setting.
+
+The full local suites passed 2908 server tests (125 environment skips) and 3588
+frontend tests. Ruff, Mypy, Pyright, TypeScript, changed-file ESLint, protocol
+binding freshness and current documentation checks passed.

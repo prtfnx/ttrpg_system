@@ -39,6 +39,7 @@ export function InitiativePanel() {
   const combat = useCombatStore((s) => s.combat);
   const role = useGameStore((s) => s.sessionRole);
   const userId = useGameStore((s) => s.userId);
+  const dmMode = isDM(role);
   const {
     removeCombatant,
     rollDeathSave,
@@ -97,7 +98,8 @@ export function InitiativePanel() {
                 <Zap size={14} aria-hidden />
               </span>
             )}
-            {c.hp === 0 && (isDM(role) || isControlledByMe(c)) && (
+            {combat.settings?.death_saves_enabled !== false && c.hp === 0 && !c.is_defeated
+              && (dmMode || isControlledByMe(c)) && (
               <button className={styles.rollInitBtn} onClick={() => rollDeathSave(c.combatant_id)} title="Roll death save">
                 <Skull size={14} aria-hidden />
               </button>
@@ -105,31 +107,35 @@ export function InitiativePanel() {
             {c.hp === 0 && ((c.death_save_successes ?? 0) > 0 || (c.death_save_failures ?? 0) > 0) && (
               <DeathSavePips successes={c.death_save_successes ?? 0} failures={c.death_save_failures ?? 0} />
             )}
-            {c.initiative === null && (isDM(role) || isControlledByMe(c)) && (
+            {c.initiative === null && !c.is_defeated && (dmMode || isControlledByMe(c)) && (
               <button className={styles.rollInitBtn} onClick={() => rollInitiative(c.combatant_id)} title="Roll initiative">
                 <Dice5 size={14} aria-hidden />
               </button>
             )}
             <ConditionBadges conditions={c.conditions} />
-            {isDM(role) && !c.is_defeated && (
+            {dmMode && (
               <div className={styles.actions}>
-                <input
-                  className={styles.initiativeInput}
-                  type="number"
-                  aria-label={`Initiative for ${c.name}`}
-                  value={initiativeDrafts[c.combatant_id] ?? c.initiative ?? ''}
-                  onChange={(event) => setInitiativeDrafts((drafts) => ({
-                    ...drafts,
-                    [c.combatant_id]: event.target.value,
-                  }))}
-                />
-                <button
-                  onClick={() => submitInitiative(c)}
-                  title={`Set initiative for ${c.name}`}
-                >
-                  Set
-                </button>
-                {c.combatant_id === current?.combatant_id && (
+                {!c.is_defeated && (
+                  <>
+                    <input
+                      className={styles.initiativeInput}
+                      type="number"
+                      aria-label={`Initiative for ${c.name}`}
+                      value={initiativeDrafts[c.combatant_id] ?? c.initiative ?? ''}
+                      onChange={(event) => setInitiativeDrafts((drafts) => ({
+                        ...drafts,
+                        [c.combatant_id]: event.target.value,
+                      }))}
+                    />
+                    <button
+                      onClick={() => submitInitiative(c)}
+                      title={`Set initiative for ${c.name}`}
+                    >
+                      Set
+                    </button>
+                  </>
+                )}
+                {combat.phase === 'active' && c.combatant_id === current?.combatant_id && (
                   <button onClick={() => skipTurn(c.combatant_id)} title="Skip turn">
                     <Zap size={14} aria-hidden />
                   </button>

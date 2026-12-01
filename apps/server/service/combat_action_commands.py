@@ -113,7 +113,7 @@ def apply_combat_action(service, command, context, state, actor_id):
         if target_id is None:
             return {'error': 'target_id not found'}
         targets.append(service._get_combatant(state, target_id))
-    if actor is None or actor.is_defeated or actor.hp <= 0 or not actor.can_act():
+    if actor is None or not actor.can_take_action():
         return {'error': 'Combatant cannot act'}
     try:
         if command.table_id is not None and command.table_id != state.table_id:

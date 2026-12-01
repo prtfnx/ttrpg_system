@@ -9,6 +9,9 @@ from typing import Optional
 from .conditions import INCAPACITATING, ActiveCondition
 
 
+_IMMOBILIZING = frozenset({'grappled', 'paralyzed', 'petrified', 'restrained', 'stunned', 'unconscious'})
+
+
 class CombatPhase(str, Enum):
     INACTIVE = "inactive"
     SETUP = "setup"
@@ -99,6 +102,12 @@ class Combatant:
 
     def can_act(self) -> bool:
         return not any(c.condition_type.value in INCAPACITATING for c in self.conditions)
+
+    def can_take_action(self) -> bool:
+        return self.is_alive() and self.is_conscious() and self.can_act()
+
+    def can_move(self) -> bool:
+        return self.is_alive() and self.is_conscious() and self.condition_types().isdisjoint(_IMMOBILIZING)
 
     def condition_types(self) -> set[str]:
         return {c.condition_type.value for c in self.conditions}

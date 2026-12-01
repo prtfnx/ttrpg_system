@@ -17,7 +17,7 @@ from service.protocol.base import ServerProtocol
 def combat():
     code = "CANCELLATION"
     state = CombatEngine.start_combat(code, "table", [], combatants=[{
-        "entity_id": "token", "name": "Actor", "controlled_by": ["1"],
+        "entity_id": "token", "name": "Actor", "controlled_by": ["1"], "hp": 20, "max_hp": 20,
     }])
     state.current_turn_index = 0
     started, release = threading.Event(), threading.Event()

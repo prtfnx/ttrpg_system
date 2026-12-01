@@ -1358,6 +1358,66 @@ async def test_move_command_rejects_failed_validation_before_moving_token():
     move_sprite.assert_not_awaited()
 
 
+@pytest.mark.parametrize('condition,hp,defeated', [
+    (ConditionType.STUNNED, 20, False),
+    (ConditionType.UNCONSCIOUS, 20, False),
+    (ConditionType.GRAPPLED, 20, False),
+    (ConditionType.RESTRAINED, 20, False),
+    (None, 0, False),
+    (None, 20, True),
+])
+async def test_ineligible_combat_movement_rejects_before_validating_route(condition, hp, defeated):
+    state, actor, _ = _state()
+    state.settings.skip_defeated = False
+    actor.hp = hp
+    actor.is_defeated = defeated
+    if condition is not None:
+        actor.conditions = [ActiveCondition('blocking', condition, 'test', 'permanent')]
+    before = state.to_dict()
+    validator = MagicMock(return_value={'success': True, 'movement_cost': 5, 'opportunity_attacks_enabled': False})
+    move_sprite = AsyncMock(return_value={'success': True})
+    service = CombatCommandService()
+    envelope = service.parse_envelope({'sequence_id': 186, 'commands': [{
+        'type': 'move', 'actor_id': actor.combatant_id, 'table_id': state.table_id,
+        'from_x': 0, 'from_y': 0, 'target_x': 50, 'target_y': 0,
+    }]})
+
+    rejected = await service.apply_async(envelope, replace(
+        _context(role='player'), validate_move=validator, move_sprite=move_sprite,
+    ))
+
+    assert not rejected.accepted and rejected.reason == 'Combatant cannot move'
+    assert CombatEngine.get_state('cmd').to_dict() == before
+    validator.assert_not_called()
+    move_sprite.assert_not_awaited()
+
+
+@pytest.mark.parametrize('kind,condition', [
+    ('dash', ConditionType.STUNNED),
+    ('dash', ConditionType.GRAPPLED),
+    ('dodge', ConditionType.INCAPACITATED),
+    ('disengage', ConditionType.PETRIFIED),
+])
+def test_ineligible_utility_does_not_spend_resources_or_block_end_turn(kind, condition, monkeypatch):
+    monkeypatch.setattr(CombatEngine, 'persist', lambda _session: None)
+    state, actor, successor = _state()
+    actor.conditions = [ActiveCondition('blocking', condition, 'test', 'permanent')]
+    before = state.to_dict()
+    service = CombatCommandService()
+    context = _context(role='player')
+    rejected = service.apply(service.parse_envelope({'sequence_id': 187, 'commands': [{
+        'type': kind, 'actor_id': actor.combatant_id,
+    }]}), context)
+    assert not rejected.accepted
+    assert CombatEngine.get_state('cmd').to_dict() == before
+
+    ended = service.apply(service.parse_envelope({'sequence_id': 188, 'commands': [{
+        'type': 'end_turn', 'actor_id': actor.combatant_id,
+    }]}), context)
+    assert ended.accepted
+    assert CombatEngine.get_state('cmd').is_combatant_turn(successor.combatant_id)
+
+
 async def test_untrusted_warning_metadata_cannot_create_reactions_between_party_members():
     state, actor, target = _state()
     move_sprite = AsyncMock(return_value={"success": True, "message": "ok"})
@@ -1752,7 +1812,7 @@ async def test_async_combat_callbacks_run_off_event_loop():
 
     def build_combatants(_table_id, _entity_ids, combatants):
         worker_threads["build_combatants"] = threading.get_ident()
-        return combatants
+        return [{**combatant, 'hp': 20, 'max_hp': 20} for combatant in combatants]
 
     persistence = MagicMock()
     persistence.requester_key.return_value = "user:1"

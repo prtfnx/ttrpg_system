@@ -1008,6 +1008,8 @@ class CombatCommandService:
         actor = self._get_combatant(state, actor_id)
         if actor is None:
             return {"error": "Combatant not found"}
+        if not actor.can_move():
+            return {"error": "Combatant cannot move"}
 
         from_pos = {
             "x": float(command.from_x),

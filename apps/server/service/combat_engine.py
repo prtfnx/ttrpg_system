@@ -723,6 +723,10 @@ class CombatEngine:
         c = next((x for x in state.combatants if x.combatant_id == combatant_id), None)
         if not c:
             return {'error': 'Combatant not found'}
+        if not c.can_take_action():
+            return {'error': 'Combatant cannot act'}
+        if action_type == 'dash' and not c.can_move():
+            return {'error': 'Combatant cannot dash while unable to move'}
         if not c.has_action:
             return {'error': 'No action remaining'}
 

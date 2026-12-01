@@ -5,6 +5,7 @@ from dataclasses import replace
 
 import pytest
 from core_table.combat import Combatant, CombatPhase, CombatState
+from core_table.conditions import ActiveCondition, ConditionType
 from core_table.table import VirtualTable
 from service.attack_resolver import AttackResult
 from service.combat_actions import available_combat_actions
@@ -128,10 +129,16 @@ async def test_movement_waits_without_spending_and_controlled_reaction_completes
     assert mover.hp <= 20
 
 
-async def test_pass_does_not_spend_reaction(game):
-    await apply(game, move_payload(game))
+@pytest.mark.parametrize('incapacitated', [False, True])
+async def test_pass_does_not_spend_reaction(game, incapacitated):
+    mover = game[2]
+    if incapacitated:
+        mover.conditions = [ActiveCondition('condition', ConditionType.INCAPACITATED, 'test', 'permanent')]
+    pending = await apply(game, move_payload(game))
+    assert pending.applied[0]['result']['status'] == 'awaiting_reactions'
     result = await apply(game, reply(game, False), game[5]("player", 1), sequence=2)
     assert result.applied[0]["result"]["movement_status"] == "completed"
+    assert mover.movement_remaining == 17.5
     assert game[3].has_reaction
 
 

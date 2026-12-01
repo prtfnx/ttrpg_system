@@ -46,16 +46,14 @@ def _table_at(table, mover, point):
 
 
 def eligible_triggers(state, table, mover, path):
-    if mover.is_disengaging or not mover.can_act() or mover.hp <= 0:
+    if mover.is_disengaging or not mover.can_move():
         return []
     candidates = [
         actor
         for actor in state.combatants
         if actor.is_npc != mover.is_npc
-        and not actor.is_defeated
-        and actor.hp > 0
         and actor.has_reaction
-        and actor.can_act()
+        and actor.can_take_action()
     ]
     if not candidates:
         return []
@@ -212,13 +210,13 @@ async def settle_reaction(service, command, context, state, actor_id, move_undos
             result = {"status": "passed"}
     result = {**result, "trigger_id": trigger["trigger_id"], "movement_id": pending["movement_id"]}
     mover = service._get_combatant(state, pending["actor_id"])
-    if mover is None or mover.is_defeated or mover.hp <= 0 or not mover.can_act():
+    if mover is None or not mover.can_move():
         state.pending_movement = None
         return {**result, "movement_status": "cancelled", "reason": "Mover cannot continue"}
     for item in pending["triggers"]:
         actor = service._get_combatant(state, item["attacker_id"])
         if item["status"] == "pending" and (
-            actor is None or actor.hp <= 0 or actor.is_defeated or not actor.has_reaction or not actor.can_act()
+            actor is None or not actor.has_reaction or not actor.can_take_action()
         ):
             item["status"] = "unavailable"
     if next_trigger(pending) is not None:

@@ -519,6 +519,14 @@ planner with current movement-blocking walls and doors, read-only obstacle
 boundaries, difficult terrain, bounds and session diagonal/movement rules.
 An unavailable scene or blocked route cannot produce a confirmable move.
 
+The command handler checks whether an actor can move before validating the
+route. A defeated or downed actor, or one who is grappled, paralyzed, petrified,
+restrained, stunned or unconscious, cannot move or Dash. Incapacitation alone
+blocks actions and reactions while allowing movement, which can still provoke
+reactions. A blocked action or move spends no resources. End Turn and DM
+turn controls remain governed by their own permissions. The planner closes an
+ineligible move preview and keeps the draft available to inspect or stop.
+
 The control displays the computed cost and destination. Confirmation queues the
 same snapped (or free-mode) endpoint and path; it does not resubmit the raw click.
 Exact source/destination coordinates survive the float32 WASM boundary. Further

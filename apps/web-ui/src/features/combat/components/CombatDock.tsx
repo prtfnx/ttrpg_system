@@ -3,6 +3,7 @@ import { isDM } from '@features/session/types/roles';
 import { ChevronDown, ChevronUp, Swords } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useCombatSelection } from '../hooks/useCombatSelection';
+import { canMoveInCombat, canTakeCombatAction } from '../services/combatEligibility';
 import { useCombatStore } from '../stores/combatStore';
 import { ActionEconomyBar } from './ActionEconomyBar';
 import { ActionPanel } from './ActionPanel';
@@ -51,16 +52,17 @@ export function CombatDock() {
   }
 
   const current = getCurrentTurnCombatant(combat);
-  const canPlan = combat?.phase === 'active' && !!current && !current.is_defeated && (
+  const controlsCurrentTurn = combat?.phase === 'active' && !!current && (
     dmMode
     || (userId !== null && current.controlled_by.includes(String(userId)))
   );
-  const planningCurrentTurn = canPlan && isPlanningMode && selectedSpriteId === current.entity_id;
+  const canPlan = controlsCurrentTurn && (canTakeCombatAction(current) || canMoveInCombat(current));
+  const planningCurrentTurn = controlsCurrentTurn && isPlanningMode && selectedSpriteId === current.entity_id;
   const actorMoves = plannedMoves.filter((action) => action.action_type === 'move'
     && action.actor_id === current?.combatant_id && action.table_id === combat?.table_id);
   const lastMove = actorMoves.at(-1);
   const plannedMovement = actorMoves.reduce((total, action) => total + (action.cost_ft ?? 0), 0);
-  const planningSprite = planningCurrentTurn
+  const planningSprite = planningCurrentTurn && canMoveInCombat(current)
     ? sprites.find((sprite) => sprite.id === selectedSpriteId && sprite.tableId === combat.table_id)
     : undefined;
 
@@ -108,7 +110,7 @@ export function CombatDock() {
                 </div>
               )}
               <ActionEconomyBar />
-              {canPlan && (
+              {(canPlan || planningCurrentTurn) && (
                 <div className={styles.planningControls}>
                   <button
                     type="button"

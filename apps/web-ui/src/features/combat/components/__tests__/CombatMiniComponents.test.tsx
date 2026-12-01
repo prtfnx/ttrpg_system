@@ -124,6 +124,24 @@ it('keeps End Turn available to the DM when player ending is disabled', () => {
   expect(screen.getByRole('button', { name: 'End Turn' })).toBeEnabled();
 });
 
+it.each([['stunned', false], ['incapacitated', false], ['grappled', true]])(
+  'keeps turn control and respects action eligibility while %s', (condition, canDodge) => {
+    const actor = makeCombatant({ conditions: [{
+      condition_id: 'condition', condition_type: condition, source: 'test',
+      duration_type: 'permanent', duration_remaining: null,
+    }] });
+    useCombatStore.setState({ combat: { ...baseCombat, combatants: [actor] } });
+
+    render(<ActionPanel />);
+
+    expect(screen.getByRole('button', { name: 'Dash' })).toBeDisabled();
+    const dodge = screen.getByRole('button', { name: 'Dodge' });
+    if (canDodge) expect(dodge).toBeEnabled();
+    else expect(dodge).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'End Turn' })).toBeEnabled();
+  },
+);
+
 describe('encounters that keep defeated actors in initiative', () => {
   const makeEncounter = (index: number) => ({ ...baseCombat,
     settings: { ...baseCombat.settings, skip_defeated: false }, current_turn_index: index,

@@ -208,6 +208,29 @@ describe('CombatDock', () => {
     expect(usePlanningStore.getState().selectedSpriteId).toBe('token-2');
   });
 
+  it.each([['stunned', false], ['grappled', false], ['incapacitated', true]])(
+    'updates the movement preview when the planned actor becomes %s', (condition, canMove) => {
+      useCombatStore.setState({ combat });
+      const encounter = useCombatStore.getState().combat!;
+      render(<CombatDock />);
+      fireEvent.click(screen.getByRole('button', { name: 'Plan turn' }));
+      expect(screen.getByRole('button', { name: /confirm movement/i })).toBeInTheDocument();
+
+      act(() => useCombatStore.setState({ combat: { ...encounter, combatants: [{
+        ...encounter.combatants[0], conditions: [{
+          condition_id: 'condition', condition_type: condition, source: 'test',
+          duration_type: 'permanent', duration_remaining: null,
+        }],
+      }] } }));
+
+      const preview = screen.queryByRole('button', { name: /confirm movement/i });
+      if (canMove) expect(preview).toBeInTheDocument();
+      else expect(preview).not.toBeInTheDocument();
+      expect(usePlanningStore.getState().selectedSpriteId).toBe('token-1');
+      expect(screen.getByRole('button', { name: 'Stop planning' })).toBeEnabled();
+    },
+  );
+
   it.each([0, 1, 2])('uses the full initiative roster when defeated skipping is disabled at index %i', index => {
     useCombatStore.setState({ combat });
     const current = useCombatStore.getState().combat!;

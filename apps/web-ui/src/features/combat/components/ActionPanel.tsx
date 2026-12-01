@@ -4,6 +4,7 @@ import { Eye, Footprints, Handshake, LogOut, Shield, Swords, Zap } from 'lucide-
 import { useState } from 'react';
 import type { CombatCommandType } from '../hooks/useCombatCommands';
 import { useCombatCommands } from '../hooks/useCombatCommands';
+import { canMoveInCombat, canTakeCombatAction } from '../services/combatEligibility';
 import { useCombatStore } from '../stores/combatStore';
 import { usePlanningStore } from '../stores/planningStore';
 import { useSessionRulesStore } from '../stores/sessionRulesStore';
@@ -135,7 +136,7 @@ export function ActionPanel({ onSelectTarget }: ActionPanelProps) {
     });
   };
 
-  const noAction = !current.has_action || current.hp === 0;
+  const noAction = !current.has_action || !canTakeCombatAction(current);
   const noTarget = !selectedTargetId;
   const canEndTurn = dmMode || (sessionEndTurn !== false && combat.settings?.allow_player_end_turn !== false);
 
@@ -204,7 +205,7 @@ export function ActionPanel({ onSelectTarget }: ActionPanelProps) {
         </button>
         <button
           className={styles.btn}
-          disabled={noAction}
+          disabled={noAction || !canMoveInCombat(current)}
           onClick={() => sendCommand('dash')}
           title="Dash: double movement (action)"
         >

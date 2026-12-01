@@ -1,6 +1,6 @@
 import { useGameStore } from '@/store';
 import { isDM } from '@features/session/types/roles';
-import { Eye, Footprints, Handshake, LogOut, Shield, Swords, Zap } from 'lucide-react';
+import { Footprints, LogOut, Shield, Swords, Zap } from 'lucide-react';
 import { useState } from 'react';
 import type { CombatCommandType } from '../hooks/useCombatCommands';
 import { useCombatCommands } from '../hooks/useCombatCommands';
@@ -11,15 +11,11 @@ import { useSessionRulesStore } from '../stores/sessionRulesStore';
 import styles from './ActionPanel.module.css';
 import { getCurrentTurnCombatant } from '../services/combatTurnOrder';
 
-interface ActionPanelProps {
-  onSelectTarget?: (action: 'attack' | 'help') => void;
-}
-
 function plannedActionId(prefix: string): string {
   return globalThis.crypto?.randomUUID?.() ?? `${prefix}-${Date.now()}`;
 }
 
-export function ActionPanel({ onSelectTarget }: ActionPanelProps) {
+export function ActionPanel() {
   const combat = useCombatStore((s) => s.combat);
   const userId = useGameStore((s) => s.userId);
   const role = useGameStore((s) => s.sessionRole);
@@ -74,7 +70,6 @@ export function ActionPanel({ onSelectTarget }: ActionPanelProps) {
 
   const attackTarget = () => {
     if (!selectedTargetId || (!manual && !attack)) return;
-    onSelectTarget?.('attack');
     if (isPlanningMode) {
       const target = targets.find((combatant) => combatant.combatant_id === selectedTargetId);
       addAction({
@@ -226,22 +221,6 @@ export function ActionPanel({ onSelectTarget }: ActionPanelProps) {
           title="Disengage: move without provoking OAs (action)"
         >
           <Footprints size={14} aria-hidden /> Disengage
-        </button>
-        <button
-          className={styles.btn}
-          disabled={noAction}
-          onClick={() => onSelectTarget?.('help')}
-          title="Help: give ally advantage (action)"
-        >
-          <Handshake size={14} aria-hidden /> Help
-        </button>
-        <button
-          className={styles.btn}
-          disabled={noAction}
-          onClick={() => sendCommand('hide')}
-          title="Hide: Stealth check (action)"
-        >
-          <Eye size={14} aria-hidden /> Hide
         </button>
         {canEndTurn && <button
           className={[styles.btn, styles.btnEnd].join(' ')}

@@ -14,7 +14,7 @@ export type PlannedCommandBuildResult =
   | { ok: true; commands: CombatCommandPayload[] }
   | { ok: false; error: string };
 
-const UTILITY_ACTIONS = ['dash', 'dodge', 'disengage', 'help', 'hide'] as const;
+const UTILITY_ACTIONS = ['dash', 'dodge', 'disengage'] as const;
 function isUtilityAction(value: PlannedAction['action_type']): value is typeof UTILITY_ACTIONS[number] {
   return UTILITY_ACTIONS.some(type => type === value);
 }

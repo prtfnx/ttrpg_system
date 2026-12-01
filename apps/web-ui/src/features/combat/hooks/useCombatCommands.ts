@@ -5,7 +5,7 @@ import { useCallback } from 'react';
 import { createCombatMessage } from '@lib/websocket/combatMessages';
 import type { CombatCommand, CombatCommandEnvelope } from '@lib/websocket/combat.generated';
 
-export type CombatCommandType = 'dash' | 'dodge' | 'disengage' | 'hide' | 'end_turn';
+export type CombatCommandType = 'dash' | 'dodge' | 'disengage' | 'end_turn';
 
 export type CombatCommandPayload = CombatCommand;
 export type CombatCommandBatch = CombatCommandEnvelope & { sequence_id: number };

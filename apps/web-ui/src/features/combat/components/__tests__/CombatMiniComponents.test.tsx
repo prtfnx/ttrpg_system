@@ -124,6 +124,16 @@ it('keeps End Turn available to the DM when player ending is disabled', () => {
   expect(screen.getByRole('button', { name: 'End Turn' })).toBeEnabled();
 });
 
+it('offers only implemented utility actions', () => {
+  useCombatStore.setState({ combat: baseCombat });
+
+  render(<ActionPanel />);
+
+  expect(screen.queryByRole('button', { name: 'Help' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Hide' })).not.toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Disengage' })).toBeEnabled();
+});
+
 it.each([['stunned', false], ['incapacitated', false], ['grappled', true]])(
   'keeps turn control and respects action eligibility while %s', (condition, canDodge) => {
     const actor = makeCombatant({ conditions: [{

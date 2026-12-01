@@ -14,6 +14,15 @@ function action(
 }
 
 describe('buildPlannedCombatCommands', () => {
+  it.each(['help', 'hide'] as const)('rejects a legacy %s draft before sending it', actionType => {
+    const result = buildPlannedCombatCommands([
+      action({ action_type: 'dodge' }),
+      action({ action_type: actionType }),
+    ], { actorId: 'actor', tableId: 'table' });
+
+    expect(result).toEqual({ ok: false, error: `Unsupported planned action: ${actionType}` });
+  });
+
   it('builds an ordered move, attack, and spell command batch', () => {
     const result = buildPlannedCombatCommands([
       action({

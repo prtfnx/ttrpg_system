@@ -1587,6 +1587,25 @@ def test_end_turn_command_advances_to_next_combatant():
     assert CombatEngine.get_state("cmd").get_current_combatant().combatant_id == target.combatant_id
 
 
+@pytest.mark.parametrize('kind', ['help', 'hide'])
+async def test_unsupported_utility_does_not_spend_or_persist(kind):
+    state, actor, _ = _state()
+    before = state.to_dict()
+    persistence = MagicMock()
+    persistence.find_result.return_value = None
+    service = CombatCommandService(persistence=persistence)
+    envelope = service.parse_envelope({'sequence_id': 189, 'commands': [{
+        'type': kind, 'actor_id': actor.combatant_id,
+    }]})
+
+    result = await service.apply_async(envelope, _context(role='player'))
+
+    assert not result.accepted
+    assert result.reason == f'Unsupported combat utility: {kind}'
+    assert CombatEngine.get_state('cmd').to_dict() == before
+    persistence.persist_accepted.assert_not_called()
+
+
 def test_invalid_payload_is_rejected_before_application():
     service = CombatCommandService()
 

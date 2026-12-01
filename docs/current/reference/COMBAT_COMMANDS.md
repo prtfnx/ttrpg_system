@@ -5,7 +5,7 @@ Audience: contributors changing combat mutations or combat UI send paths.
 Status: partial. This page catalogs the current command model and command
 types. Use source code for exact payload validation.
 
-Last source audit: 2026-11-24
+Last source audit: 2026-12-01
 
 ## Source of truth
 
@@ -177,7 +177,7 @@ Current `CombatCommandType` values:
 | Table environment | `set_terrain`, `add_cover_zone`, `remove_cover_zone` |
 | Movement | `move` |
 | Action resolution | `attack`, `cast_spell` |
-| Utility actions | `dash`, `dodge`, `disengage`, `help`, `hide`, `end_turn` |
+| Utility actions | `dash`, `dodge`, `disengage`, `end_turn` |
 | DM and turn control | `dm_override`, `roll_initiative`, `set_initiative`, `remove_combatant`, `skip_turn`, `roll_death_save`, `revert_action` |
 | Reactions | `resolve_opportunity_attack` |
 
@@ -232,9 +232,12 @@ Normal turn commands:
 - `dash`;
 - `dodge`;
 - `disengage`;
-- `help`;
-- `hide`;
 - `end_turn`.
+
+Help and Hide require DM adjudication. The browser omits their controls and
+rejects these entries when building a new command from an old draft. The server
+still decodes the legacy wire shapes for receipt compatibility and rejects new
+Help and Hide commands before spending actions or persisting a result.
 
 For normal turn commands, the actor must be the current combatant. Non-DM users
 must also control that combatant. For `end_turn`, the session and encounter

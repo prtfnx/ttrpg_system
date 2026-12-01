@@ -723,6 +723,8 @@ class CombatEngine:
         c = next((x for x in state.combatants if x.combatant_id == combatant_id), None)
         if not c:
             return {'error': 'Combatant not found'}
+        if action_type not in {'dash', 'dodge', 'disengage'}:
+            return {'error': f'Unsupported combat utility: {action_type}'}
         if not c.can_take_action():
             return {'error': 'Combatant cannot act'}
         if action_type == 'dash' and not c.can_move():

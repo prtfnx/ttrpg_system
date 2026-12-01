@@ -135,7 +135,7 @@ reason.
 - lifecycle: `start_combat`, `add_combatant`, `end_combat`;
 - movement: `move`;
 - action resolution: `attack`, `cast_spell`;
-- utility actions: `dash`, `dodge`, `disengage`, `help`, `hide`, `end_turn`;
+- utility actions: `dash`, `dodge`, `disengage`, `end_turn`;
 - initiative and turns: `roll_initiative`, `set_initiative`,
   `remove_combatant`, `skip_turn`;
 - death saves: `roll_death_save`;

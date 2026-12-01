@@ -6,6 +6,7 @@ import type { CombatCommandType } from '../hooks/useCombatCommands';
 import { useCombatCommands } from '../hooks/useCombatCommands';
 import { useCombatStore } from '../stores/combatStore';
 import { usePlanningStore } from '../stores/planningStore';
+import { useSessionRulesStore } from '../stores/sessionRulesStore';
 import styles from './ActionPanel.module.css';
 import { getCurrentTurnCombatant } from '../services/combatTurnOrder';
 
@@ -22,6 +23,7 @@ export function ActionPanel({ onSelectTarget }: ActionPanelProps) {
   const userId = useGameStore((s) => s.userId);
   const role = useGameStore((s) => s.sessionRole);
   const dmMode = isDM(role);
+  const sessionEndTurn = useSessionRulesStore((s) => s.rules?.allow_player_end_turn);
   const { sendAttack, sendSpell, sendUtilityAction } = useCombatCommands();
   const isPlanningMode = usePlanningStore((s) => s.isPlanningMode);
   const addAction = usePlanningStore((s) => s.addAction);
@@ -135,6 +137,7 @@ export function ActionPanel({ onSelectTarget }: ActionPanelProps) {
 
   const noAction = !current.has_action || current.hp === 0;
   const noTarget = !selectedTargetId;
+  const canEndTurn = dmMode || (sessionEndTurn !== false && combat.settings?.allow_player_end_turn !== false);
 
   return (
     <div className={styles.panel}>
@@ -239,13 +242,13 @@ export function ActionPanel({ onSelectTarget }: ActionPanelProps) {
         >
           <Eye size={14} aria-hidden /> Hide
         </button>
-        <button
+        {canEndTurn && <button
           className={[styles.btn, styles.btnEnd].join(' ')}
           onClick={() => sendCommand('end_turn')}
           title="End your turn"
         >
           <LogOut size={14} aria-hidden /> End Turn
-        </button>
+        </button>}
       </div>
       {(manual ? availableSpellLevels.length > 0 : spells.length > 0) && (
         <div className={styles.spellBox}>

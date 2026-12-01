@@ -144,6 +144,8 @@ the encounter setting do not receive action controls or eligible saved plans.
 Movement preview requests are cancelled when replaced or when the planner
 unmounts. A request waiting for WASM initialization checks cancellation before
 publishing its ghost.
+Player End Turn controls and the banner keyboard shortcut follow both the
+current session rule and the encounter setting. DMs retain turn control.
 
 ## Combat plan recovery ownership
 

@@ -5,6 +5,7 @@ import type { AvailableCombatAction } from '../../stores/combatStore';
 import { useCombatStore } from '../../stores/combatStore';
 import { useGameModeStore } from '../../stores/gameModeStore';
 import { usePlanningStore } from '../../stores/planningStore';
+import { DEFAULT_RULES, useSessionRulesStore } from '../../stores/sessionRulesStore';
 import { ActionPanel } from '../ActionPanel';
 import { ActionEconomyBar } from '../ActionEconomyBar';
 import { GameModeSwitch } from '../GameModeSwitch';
@@ -88,12 +89,39 @@ beforeEach(() => {
   useGameStore.setState({ userId: 42, sessionRole: 'player' });
   useCombatStore.setState({ combat: null, getCurrentCombatant: () => null });
   useGameModeStore.setState({ mode: 'free_roam', roundNumber: 0 });
+  useSessionRulesStore.setState({ rules: null });
   usePlanningStore.setState({
     queue: [],
     isPlanningMode: false,
     selectedSpriteId: null,
     sequenceId: 0,
   });
+});
+
+it.each(['session', 'encounter'])('removes player End Turn when the %s setting disables it', scope => {
+  useCombatStore.setState({ combat: { ...baseCombat,
+    settings: { ...baseCombat.settings, allow_player_end_turn: scope !== 'encounter' },
+  } });
+  if (scope === 'session') {
+    useSessionRulesStore.setState({ rules: { ...DEFAULT_RULES, session_id: 'session1', allow_player_end_turn: false } });
+  }
+
+  render(<ActionPanel />);
+
+  expect(screen.queryByRole('button', { name: 'End Turn' })).not.toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Dodge' })).toBeEnabled();
+});
+
+it('keeps End Turn available to the DM when player ending is disabled', () => {
+  useGameStore.setState({ sessionRole: 'owner' });
+  useCombatStore.setState({ combat: { ...baseCombat,
+    settings: { ...baseCombat.settings, allow_player_end_turn: false },
+  } });
+  useSessionRulesStore.setState({ rules: { ...DEFAULT_RULES, session_id: 'session1', allow_player_end_turn: false } });
+
+  render(<ActionPanel />);
+
+  expect(screen.getByRole('button', { name: 'End Turn' })).toBeEnabled();
 });
 
 describe('encounters that keep defeated actors in initiative', () => {

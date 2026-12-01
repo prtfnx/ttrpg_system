@@ -1,7 +1,8 @@
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { useCombatStore } from '../../stores/combatStore';
+import { DEFAULT_RULES, useSessionRulesStore } from '../../stores/sessionRulesStore';
 import { TurnBanner } from '../TurnBanner';
 
 const mockSendMessage = vi.fn();
@@ -60,6 +61,7 @@ const activeCombat = {
 
 beforeEach(() => {
   useCombatStore.setState({ combat: null, isMyTurn: false, getCurrentCombatant: () => null } as never);
+  useSessionRulesStore.setState({ rules: null });
   vi.clearAllMocks();
 });
 
@@ -112,5 +114,16 @@ describe('TurnBanner', () => {
         })],
       }),
     }));
+  });
+
+  it('honors the session rule for the button and keyboard shortcut', () => {
+    useCombatStore.setState({ combat: activeCombat, getCurrentCombatant: () => baseCombatant });
+    useSessionRulesStore.setState({ rules: { ...DEFAULT_RULES, session_id: 's1', allow_player_end_turn: false } });
+    render(<TurnBanner />);
+
+    expect(screen.getByText('Your Turn!')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /end turn/i })).not.toBeInTheDocument();
+    fireEvent.keyDown(window, { key: 'e' });
+    expect(mockSendMessage).not.toHaveBeenCalled();
   });
 });

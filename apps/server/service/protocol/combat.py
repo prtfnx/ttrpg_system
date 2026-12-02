@@ -100,7 +100,7 @@ class _CombatMixin(_ProtocolBase):
             kind = (MessageType.ACTION_RESULT if committed is not None else
                     MessageType.ACTION_REJECTED if requester == attempt.requester_key else MessageType.COMBAT_STATE)
             try:
-                await self.send_to_client(self._combat_state_message(
+                await self.send_to_client(await self._combat_state_message(
                     state, kind, recipient, context if kind != MessageType.COMBAT_STATE else None,
                 ), recipient)
             except Exception:
@@ -120,19 +120,32 @@ class _CombatMixin(_ProtocolBase):
 
         return list(getattr(self, 'clients', {}))
 
-    def _combat_state_message(
+    async def _combat_state_message(
         self,
         state: Any,
         message_type: MessageType,
         recipient_id: str,
         context: dict[str, Any] | None = None,
+        *,
+        user_id: int | None = None,
     ) -> Message:
         client_info = self._get_client_info(recipient_id)
+        role = self._get_client_role(recipient_id)
+        rules = None
+        if state is not None and not is_dm(role):
+            session_code = self._get_session_code()
+            try:
+                rules = await self._combat_session_rules(session_code)
+            except Exception:
+                logger.exception('Combat visibility settings are unavailable')
+                rules = SessionRules(session_id=session_code, show_npc_hp_to_players='none',
+                                     show_npc_conditions=False)
         data = CombatStatePresenter.message_for_client(
             state,
-            self._get_client_role(recipient_id),
-            client_info.get('user_id'),
+            role,
+            user_id if user_id is not None else client_info.get('user_id'),
             context,
+            session_rules=rules,
         )
         return Message(message_type, data)
 
@@ -147,11 +160,11 @@ class _CombatMixin(_ProtocolBase):
             if recipient_id == client_id:
                 continue
             await self.send_to_client(
-                self._combat_state_message(state, message_type, recipient_id, context),
+                await self._combat_state_message(state, message_type, recipient_id, context),
                 recipient_id,
             )
 
-        return self._combat_state_message(state, message_type, client_id, context)
+        return await self._combat_state_message(state, message_type, client_id, context)
 
     def _get_combat_persistence_service(self) -> CombatPersistenceService | None:
         if hasattr(self, 'combat_persistence_service'):
@@ -255,10 +268,10 @@ class _CombatMixin(_ProtocolBase):
             await self._expire_reactions(msg, client_id, state)
             state = CombatEngine.get_state(session_code)
             self._schedule_reaction_expiry()
-        return Message(MessageType.COMBAT_STATE, {
-            'combat': CombatStatePresenter.for_client(state, self._get_client_role(client_id), viewer_user_id),
-            **({'receipt': receipt} if receipt is not None else {}),
-        })
+        return await self._combat_state_message(
+            state, MessageType.COMBAT_STATE, client_id,
+            {'receipt': receipt} if receipt is not None else None, user_id=viewer_user_id,
+        )
 
     async def handle_ai_action(self, msg: Message, client_id: str) -> Message:
         if not is_dm(self._get_client_role(client_id)):
@@ -379,11 +392,11 @@ class _CombatMixin(_ProtocolBase):
                     await self.send_to_client(response, recipient_id)
                 return response
             if result.duplicate:
-                return self._combat_state_message(state, response_type, client_id, context)
+                return await self._combat_state_message(state, response_type, client_id, context)
             return await self._broadcast_combat_state(state, response_type, client_id, context)
         if result.details.get('code') in {'combat_state_conflict', 'combat_encounter_changed'}:
             from service.combat_engine import CombatEngine
-            return self._combat_state_message(CombatEngine.get_state(self._get_session_code()), response_type, client_id, result.to_dict())
+            return await self._combat_state_message(CombatEngine.get_state(self._get_session_code()), response_type, client_id, result.to_dict())
         return Message(response_type, result.to_dict())
 
     async def _apply_combat_envelope(self, service, envelope, msg, client_id, *, internal_expiry=False):

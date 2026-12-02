@@ -9,6 +9,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+from core_table.conditions import ActiveCondition, ConditionType
 from core_table.protocol import Message, MessageType
 from core_table.server import TableManager
 from core_table.session_rules import SessionRules
@@ -247,6 +248,40 @@ class TestCombatStateRequest:
         proto = _ProtoStub(role="player")
         resp = await proto.handle_combat_state_request(Message(MessageType.COMBAT_STATE_REQUEST, {}), "c1")
         assert resp.type == MessageType.COMBAT_STATE
+
+    @pytest.mark.parametrize('role', ['player', 'spectator', 'owner'])
+    @pytest.mark.parametrize('load_fails', [False, True])
+    async def test_combat_request_uses_current_npc_visibility(self, role, load_fails, monkeypatch):
+        monkeypatch.setattr(CombatEngine, '_active', {})
+        monkeypatch.setattr(CombatEngine, 'persist', lambda _session: None)
+        state = CombatEngine.start_combat('TST', 't1', ['sprite-npc', 'sprite-pc'])
+        state.settings.show_npc_hp_to_players = 'full'
+        state.settings.show_npc_ac_to_players = True
+        npc, pc = state.combatants
+        npc.is_npc = True
+        npc.hp, npc.max_hp = 3, 12
+        npc.surprised = True
+        npc.concentration_spell = 'Test spell'
+        npc.conditions = [ActiveCondition('c-1', ConditionType.POISONED, 'dm', 'permanent')]
+        pc.conditions = [ActiveCondition('c-2', ConditionType.POISONED, 'dm', 'permanent')]
+        proto = _ProtoStub(role=role)
+        proto._rules_cache.clear()
+        rules = SessionRules(session_id='TST', show_npc_hp_to_players='none', show_npc_conditions=False)
+
+        def load_policy(code):
+            assert code == 'TST'
+            if load_fails:
+                raise RuntimeError('Rules storage unavailable')
+            return rules, 'combat'
+
+        monkeypatch.setattr('service.canvas_persistence_service.load_movement_policy', load_policy)
+        response = await proto.handle_combat_state_request(Message(MessageType.COMBAT_STATE_REQUEST, {}), 'c1')
+
+        actors = {actor['combatant_id']: actor for actor in response.data['combat']['combatants']}
+        protected_fields = {'hp', 'armor_class', 'conditions', 'concentration_spell', 'surprised'}
+        assert protected_fields.intersection(actors[npc.combatant_id]) == (protected_fields if role == 'owner' else set())
+        assert actors[pc.combatant_id]['conditions'][0]['condition_type'] == 'poisoned'
+        assert bool(proto._rules_cache) == (role != 'owner' and not load_fails)
 
     @patch("service.combat_engine.CombatEngine")
     async def test_restore_runs_off_event_loop(self, mock_engine):

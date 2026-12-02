@@ -3,6 +3,7 @@ from __future__ import annotations
 from copy import deepcopy
 from typing import Any
 
+from core_table.session_rules import SessionRules
 from service.combat_actions import available_combat_actions
 from utils.roles import SessionRole, is_dm
 
@@ -28,7 +29,13 @@ class CombatStatePresenter:
     }
 
     @staticmethod
-    def for_client(state: Any, role: str | None, user_id: int | None = None) -> dict | None:
+    def for_client(
+        state: Any,
+        role: str | None,
+        user_id: int | None = None,
+        *,
+        session_rules: SessionRules | None = None,
+    ) -> dict | None:
         if state is None:
             return None
         if is_dm(role):
@@ -37,14 +44,17 @@ class CombatStatePresenter:
             CombatStatePresenter._attach_reactions(view, state, role, user_id)
             return view
 
+        settings = getattr(state, 'settings', None)
+        visibility_source = session_rules if session_rules is not None else settings
         visibility = CombatStatePresenter._npc_hp_visibility(
-            getattr(getattr(state, 'settings', None), 'show_npc_hp_to_players', 'descriptor')
-        )
-        show_npc_ac = bool(
-            getattr(getattr(state, 'settings', None), 'show_npc_ac_to_players', False)
-        )
+            getattr(visibility_source, 'show_npc_hp_to_players', 'descriptor'))
+        show_npc_ac = bool(getattr(visibility_source, 'show_npc_ac_to_players', False))
+        show_npc_conditions = session_rules is None or session_rules.show_npc_conditions
         view = state.to_dict_for_player(visibility)
-        skip_defeated = getattr(getattr(state, 'settings', None), 'skip_defeated', True) is not False
+        if session_rules is not None and 'settings' in view:
+            view['settings']['show_npc_hp_to_players'] = visibility
+            view['settings']['show_npc_ac_to_players'] = show_npc_ac
+        skip_defeated = getattr(settings, 'skip_defeated', True) is not False
         source_active = [item for item in view.get('combatants', []) if not skip_defeated or not item.get('is_defeated')]
         current_index = view.get('current_turn_index', 0)
         current_id = (source_active[current_index % len(source_active)].get('combatant_id')
@@ -55,6 +65,7 @@ class CombatStatePresenter:
                 role,
                 user_id,
                 show_npc_ac,
+                show_npc_conditions,
             )
             for combatant in view.get('combatants', [])
             if not CombatStatePresenter._is_hidden_npc(combatant)
@@ -120,8 +131,10 @@ class CombatStatePresenter:
         role: str | None,
         user_id: int | None,
         context: dict[str, Any] | None = None,
+        *,
+        session_rules: SessionRules | None = None,
     ) -> dict[str, Any]:
-        combat = CombatStatePresenter.for_client(state, role, user_id)
+        combat = CombatStatePresenter.for_client(state, role, user_id, session_rules=session_rules)
         data = deepcopy(context or {})
         data.pop('combat', None)
         if is_dm(role) or combat is None:
@@ -143,7 +156,7 @@ class CombatStatePresenter:
             return 'full'
         if value is False:
             return 'none'
-        return str(value or 'descriptor')
+        return value if value in ('exact', 'full', 'descriptor', 'none') else 'descriptor'
 
     @staticmethod
     def _is_hidden_npc(combatant: dict[str, Any]) -> bool:
@@ -155,6 +168,7 @@ class CombatStatePresenter:
         role: str | None,
         user_id: int | None,
         show_npc_ac: bool,
+        show_npc_conditions: bool,
     ) -> dict[str, Any]:
         sanitized = dict(combatant)
         if sanitized.get('is_npc'):
@@ -162,6 +176,9 @@ class CombatStatePresenter:
                 sanitized.pop(field, None)
             if not show_npc_ac:
                 sanitized.pop('armor_class', None)
+            if not show_npc_conditions:
+                for field in ('conditions', 'concentration_spell', 'surprised'):
+                    sanitized.pop(field, None)
 
         if role == SessionRole.SPECTATOR.value:
             sanitized.pop('controlled_by', None)

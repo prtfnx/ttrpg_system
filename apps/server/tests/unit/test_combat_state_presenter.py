@@ -7,6 +7,7 @@ from core_table.combat import (
     CombatSettings,
     CombatState,
 )
+from core_table.session_rules import SessionRules
 from service.combat_state_presenter import CombatStatePresenter
 
 
@@ -223,6 +224,42 @@ def test_dm_event_context_remains_complete():
 
     assert data['combatant_id'] == 'npc-hidden'
     assert data['result']['new_hp'] == 24
+
+
+@pytest.mark.parametrize('role,show_details', [('owner', False), ('spectator', False), ('player', False), ('player', True)])
+def test_npc_visibility_also_filters_results_and_history(role, show_details):
+    state = _state()
+    state.action_log[0].target_ids = ['npc-1']
+    state.action_log[0].conditions_applied = ['poisoned']
+    rules = SessionRules(session_id='session-1', show_npc_hp_to_players='exact' if show_details else 'descriptor',
+                         show_npc_ac_to_players=show_details, show_npc_conditions=show_details)
+    condition = {'condition_type': 'poisoned'}
+    context = {'applied': [
+        {'actor_id': 'pc-1', 'action_type': 'attack',
+         'result': {'target_id': 'npc-1', 'hit': False, 'reason': 'Miss (8 vs AC 13)'}},
+        {'actor_id': 'npc-1', 'action_type': 'dm_override',
+         'result': {'combatant_id': 'npc-1', 'conditions': [condition], 'hp': 3}},
+        {'actor_id': 'pc-1', 'action_type': 'dm_override',
+         'result': {'combatant_id': 'pc-1', 'conditions': [condition], 'hp': 20}},
+        {'actor_id': 'pc-1', 'action_type': 'cast_spell',
+         'result': {'concentration_effects': [{'concentration_broken': 'A spell', 'new_hp': 3}]}},
+        {'actor_id': 'npc-1', 'action_type': 'roll_death_save',
+         'result': {'combatant_id': 'npc-1', 'roll': 10, 'result': 'stable', 'successes': 3, 'failures': 0}},
+    ]}
+
+    data = CombatStatePresenter.message_for_client(state, role, 7, context, session_rules=rules)
+
+    attack, npc_edit, pc_edit, spell, save = (item['result'] for item in data['applied'])
+    disclose = show_details or role == 'owner'
+    assert attack['reason'] == ('Miss (8 vs AC 13)' if disclose else 'Miss')
+    assert npc_edit.get('conditions') == ([condition] if disclose else None)
+    assert npc_edit.get('hp') == (3 if disclose else None)
+    assert pc_edit['conditions'] == [condition]
+    assert pc_edit['hp'] == 20
+    assert spell['concentration_effects'][0].get('concentration_broken') == ('A spell' if disclose else None)
+    assert save.get('successes') == (3 if disclose else None)
+    assert data['combat']['action_log'][0].get('conditions_applied') == (['poisoned'] if disclose else None)
+    assert context['applied'][1]['result']['hp'] == 3
 
 
 @pytest.mark.parametrize('role', ['player', 'spectator'])

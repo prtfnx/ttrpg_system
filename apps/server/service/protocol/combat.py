@@ -384,6 +384,10 @@ class _CombatMixin(_ProtocolBase):
             self._schedule_reaction_expiry()
             context = result.to_dict()
             context.pop('combat', None)
+            if state is None and result.combat is not None:
+                from core_table.combat import CombatState
+
+                state = CombatState.from_dict(result.combat)
             if state is None:
                 response = Message(response_type, result.to_dict())
                 for recipient_id in self._combat_client_ids():

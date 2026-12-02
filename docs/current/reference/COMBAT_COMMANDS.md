@@ -282,7 +282,12 @@ Accepted result data includes:
 - optional `duplicate`.
 
 The protocol handler uses `CombatStatePresenter` so each recipient receives the
-combat view appropriate for their role.
+combat view appropriate for their role. For players and spectators, the
+current session rules control exact, descriptive or withheld NPC HP, AC
+visibility, and visibility of conditions, concentration and surprise. The
+projection also filters action results, history and the final encounter
+snapshot. DMs receive the complete encounter, including hidden NPCs. If the
+session policy cannot be loaded, the public view withholds NPC details.
 
 ## Persistence and rollback
 

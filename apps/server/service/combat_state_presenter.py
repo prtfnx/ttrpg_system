@@ -9,6 +9,14 @@ from utils.roles import SessionRole, is_dm
 
 
 class CombatStatePresenter:
+    _NPC_CONDITION_FIELDS = frozenset({'conditions', 'concentration_spell', 'surprised'})
+    _NPC_CONDITION_RESULT_FIELDS = _NPC_CONDITION_FIELDS | frozenset({
+        'concentration_broken', 'concentration_roll', 'concentration_saved',
+        'conditions_applied', 'conditions_removed',
+    })
+    _PRIVATE_RESULT_FIELDS = frozenset({
+        'ai_behavior', 'ai_enabled', 'new_hp', 'spell_slots_remaining', 'state_before', 'temp_hp',
+    })
     _NPC_PRIVATE_FIELDS = {
         'ai_enabled',
         'ai_behavior',
@@ -70,8 +78,8 @@ class CombatStatePresenter:
             for combatant in view.get('combatants', [])
             if not CombatStatePresenter._is_hidden_npc(combatant)
         ]
-        visible_ids = {
-            str(combatant.get('combatant_id'))
+        visible_combatants = {
+            str(combatant['combatant_id']): combatant
             for combatant in view['combatants']
             if combatant.get('combatant_id') is not None
         }
@@ -81,7 +89,8 @@ class CombatStatePresenter:
                                            if item.get('combatant_id') == current_id), -1)
         view['action_log'] = CombatStatePresenter._sanitize_action_log(
             view.get('action_log', []),
-            visible_ids,
+            visible_combatants,
+            show_npc_conditions,
         )
         CombatStatePresenter._attach_available_actions(view, state, role, user_id)
         CombatStatePresenter._attach_reactions(view, state, role, user_id)
@@ -137,16 +146,19 @@ class CombatStatePresenter:
         combat = CombatStatePresenter.for_client(state, role, user_id, session_rules=session_rules)
         data = deepcopy(context or {})
         data.pop('combat', None)
-        if is_dm(role) or combat is None:
+        if is_dm(role):
             data['combat'] = combat
             return data
 
         visible_combatants = {
             str(combatant['combatant_id']): combatant
-            for combatant in combat.get('combatants', [])
+            for combatant in (combat or {}).get('combatants', [])
             if combatant.get('combatant_id') is not None
         }
-        CombatStatePresenter._sanitize_event_context(data, visible_combatants)
+        CombatStatePresenter._sanitize_event_context(
+            data, visible_combatants,
+            show_npc_conditions=session_rules is None or session_rules.show_npc_conditions,
+        )
         data['combat'] = combat
         return data
 
@@ -177,7 +189,7 @@ class CombatStatePresenter:
             if not show_npc_ac:
                 sanitized.pop('armor_class', None)
             if not show_npc_conditions:
-                for field in ('conditions', 'concentration_spell', 'surprised'):
+                for field in CombatStatePresenter._NPC_CONDITION_FIELDS:
                     sanitized.pop(field, None)
 
         if role == SessionRole.SPECTATOR.value:
@@ -192,21 +204,30 @@ class CombatStatePresenter:
     @staticmethod
     def _sanitize_action_log(
         action_log: list[dict[str, Any]],
-        visible_ids: set[str],
+        visible_combatants: dict[str, dict[str, Any]],
+        show_npc_conditions: bool,
     ) -> list[dict[str, Any]]:
         sanitized_actions = []
         for action in action_log:
             actor_id = action.get('actor_id')
-            if actor_id is not None and str(actor_id) not in visible_ids:
+            if actor_id is not None and str(actor_id) not in visible_combatants:
                 continue
 
             sanitized = dict(action)
             sanitized.pop('state_before', None)
             sanitized.pop('is_dm_override', None)
+            targets = sanitized.get('target_ids', [])
+            if any(str(target) not in visible_combatants for target in targets) or (
+                not show_npc_conditions and any(
+                    visible_combatants.get(str(subject), {}).get('is_npc') for subject in [actor_id, *targets]
+                )
+            ):
+                sanitized.pop('conditions_applied', None)
+                sanitized.pop('conditions_removed', None)
             sanitized['target_ids'] = [
                 target_id
-                for target_id in sanitized.get('target_ids', [])
-                if str(target_id) in visible_ids
+                for target_id in targets
+                if str(target_id) in visible_combatants
             ]
             sanitized_actions.append(sanitized)
         return sanitized_actions
@@ -215,24 +236,32 @@ class CombatStatePresenter:
     def _sanitize_event_context(
         context: dict[str, Any],
         visible_combatants: dict[str, dict[str, Any]],
+        *,
+        show_npc_conditions: bool,
     ) -> None:
         applied = context.get('applied')
         if isinstance(applied, list):
-            visible_ids = set(visible_combatants)
             sanitized_applied = []
             for item in applied:
                 if not isinstance(item, dict):
                     continue
                 actor_id = item.get('actor_id')
-                if actor_id is not None and str(actor_id) not in visible_ids:
+                action_type = item.get('action_type')
+                if (actor_id is not None and str(actor_id) not in visible_combatants
+                        and action_type != 'end_combat'):
                     continue
                 sanitized = dict(item)
                 result = sanitized.get('result')
                 if isinstance(result, dict):
                     result = dict(result)
+                    result.pop('combat', None)
                     CombatStatePresenter._sanitize_event_context(
                         result,
                         visible_combatants,
+                        show_npc_conditions=show_npc_conditions,
+                    )
+                    CombatStatePresenter._sanitize_applied_result(
+                        result, actor_id, action_type, visible_combatants, show_npc_conditions,
                     )
                     sanitized['result'] = result
                 sanitized_applied.append(sanitized)
@@ -263,22 +292,37 @@ class CombatStatePresenter:
         context.pop('resistances_update', None)
         context.pop('surprised_update', None)
         context.pop('temp_hp_set', None)
-        CombatStatePresenter._remove_private_result_fields(context)
+        CombatStatePresenter._remove_result_fields(context, CombatStatePresenter._PRIVATE_RESULT_FIELDS)
 
     @staticmethod
-    def _remove_private_result_fields(value: Any) -> None:
+    def _sanitize_applied_result(result, actor_id, action_type, visible_combatants, show_npc_conditions):
+        if action_type in ('attack', 'resolve_opportunity_attack'):
+            subject_id = result.get('target_id', result.get('target'))
+        elif action_type == 'cast_spell':
+            # Older spell results do not associate concentration effects with a target.
+            subject_id = None
+        else:
+            subject_id = result.get('combatant_id', actor_id)
+        subject = visible_combatants.get(str(subject_id), {})
+
+        if 'hp' not in subject:
+            result.pop('hp', None)
+            if action_type == 'roll_death_save':
+                for field in ('roll', 'result', 'successes', 'failures'):
+                    result.pop(field, None)
+        reason = result.get('reason')
+        if 'armor_class' not in subject and isinstance(reason, str) and reason.startswith('Miss ('):
+            result['reason'] = 'Miss'
+        if not show_npc_conditions and (not subject or subject.get('is_npc')):
+            CombatStatePresenter._remove_result_fields(result, CombatStatePresenter._NPC_CONDITION_RESULT_FIELDS)
+
+    @staticmethod
+    def _remove_result_fields(value: Any, fields: frozenset[str]) -> None:
         if isinstance(value, dict):
-            for key in (
-                'ai_behavior',
-                'ai_enabled',
-                'new_hp',
-                'spell_slots_remaining',
-                'state_before',
-                'temp_hp',
-            ):
+            for key in fields:
                 value.pop(key, None)
             for nested in value.values():
-                CombatStatePresenter._remove_private_result_fields(nested)
+                CombatStatePresenter._remove_result_fields(nested, fields)
         elif isinstance(value, list):
             for nested in value:
-                CombatStatePresenter._remove_private_result_fields(nested)
+                CombatStatePresenter._remove_result_fields(nested, fields)

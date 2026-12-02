@@ -321,6 +321,34 @@ class TestCombatCommand:
         assert resp.data["accepted"] is False
         assert resp.data["sequence_id"] == 10
 
+    async def test_ending_combat_sends_only_role_filtered_final_state(self, monkeypatch):
+        monkeypatch.setattr(CombatEngine, '_active', {})
+        monkeypatch.setattr(CombatEngine, 'persist', lambda _session: None)
+        state = CombatEngine.start_combat('TST', 't1', ['npc', 'hidden'])
+        for actor in state.combatants:
+            actor.is_npc = True
+            actor.hp, actor.max_hp = 12, 12
+        state.combatants[1].is_hidden = True
+        proto = _ProtoStub(client_info={
+            'dm': {'user_id': 1, 'role': 'owner'},
+            'pc': {'user_id': 2, 'role': 'player'},
+        })
+        proto._rules_cache['TST'][0].show_npc_hp_to_players = 'none'
+
+        response = await proto.handle_combat_command(Message(MessageType.COMBAT_COMMAND, {
+            'sequence_id': 11, 'commands': [{'type': 'end_combat', 'actor_id': '__dm__'}],
+        }), 'dm')
+
+        assert response.type == MessageType.ACTION_RESULT
+        assert len(response.data['combat']['combatants']) == 2
+        player_message, recipient = proto.sent[0]
+        assert recipient == 'pc'
+        assert player_message.data['applied'][0]['action_type'] == 'end_combat'
+        assert player_message.data['applied'][0]['result'] == {'ended': True}
+        [npc] = player_message.data['combat']['combatants']
+        assert npc['entity_id'] == 'npc' and 'hp' not in npc
+        assert CombatEngine.get_state('TST') is None
+
     @pytest.mark.parametrize('cached,default,override,expected', [
         (True, False, None, False),
         (False, False, None, False),

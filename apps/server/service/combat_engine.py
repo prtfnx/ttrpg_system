@@ -709,6 +709,7 @@ class CombatEngine:
 
         return {
             'hit': result.hit,
+            'target_id': target_id,
             'is_critical': result.is_critical,
             'is_fumble': result.is_fumble,
             'attack_roll': result.attack_roll.total if result.attack_roll else None,

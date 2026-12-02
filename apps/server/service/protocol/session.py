@@ -279,6 +279,7 @@ class _SessionMixin(_SessionEditsMixin):
 
             response = Message(MessageType.SESSION_RULES_CHANGED, {'rules': rules.to_dict()})
             await self.broadcast_to_session(response, client_id)
+            await self._publish_combat_visibility()
             return response
         except Exception:
             logger.exception("Session rules update failed")

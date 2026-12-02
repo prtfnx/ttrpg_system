@@ -50,13 +50,15 @@ class _SessionEditsMixin(_ProtocolBase):
         rules = SessionRules.from_dict(current['rules'])
         self._rules_cache[current['session_code']] = (rules, current['mode'])
 
-    async def _publish_session_edit(self, current, client_id=''):
+    async def _publish_session_edit(self, current, kind):
         try:
-            await self.broadcast_to_session(Message(MessageType.GAME_MODE_STATE, {'game_mode': current['mode']}), client_id)
+            await self.broadcast_to_session(Message(MessageType.GAME_MODE_STATE, {'game_mode': current['mode']}), '')
             await self.broadcast_to_session(Message(MessageType.SESSION_RULES_CHANGED,
-                {'rules': current['rules'], 'mode': current['mode']}), client_id)
+                {'rules': current['rules'], 'mode': current['mode']}), '')
         except Exception:
             logger.exception('Current session settings publication failed after settlement')
+        if kind == MessageType.SESSION_RULES_UPDATE.value:
+            await self._publish_combat_visibility()
 
     async def _execute_session_edit(self, request, client_id):
         try:
@@ -85,7 +87,7 @@ class _SessionEditsMixin(_ProtocolBase):
             assert response is not None
             return response
         self._pending_session_edit = None
-        await self._publish_session_edit(outcome.current)
+        await self._publish_session_edit(outcome.current, intent.kind)
         return self._session_edit_response(attempt, outcome)
 
     async def _recover_pending_session_edit(self, request=None, client_id=None):
@@ -102,7 +104,7 @@ class _SessionEditsMixin(_ProtocolBase):
             logger.exception('Session settings settlement/current installation remains unavailable')
             return self._session_edit_unknown()
         self._pending_session_edit = None
-        await self._publish_session_edit(outcome.current)
+        await self._publish_session_edit(outcome.current, intent.kind)
         response = self._session_edit_response(attempt, outcome)
         for recipient, info in list(getattr(self.session_manager, 'client_info', {}).items()):
             if info.get('user_id') != intent.identity.actor_id or matching and recipient == client_id:

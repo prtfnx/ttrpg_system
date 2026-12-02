@@ -7,6 +7,7 @@ from unittest.mock import AsyncMock
 import pytest
 from core_table.protocol import Message, MessageType
 from database import models
+from service.combat_engine import CombatEngine
 from service.session_edit_service import SessionEditService
 from sqlalchemy import event
 
@@ -35,6 +36,55 @@ def lose_commit(s, monkeypatch, committed):
         event.listen(db, 'after_commit' if committed else 'before_commit', lost, once=True)
         return db
     monkeypatch.setattr(s.service, 'execute', lambda intent: SessionEditService(factory).execute(intent))
+
+
+@pytest.mark.parametrize('recover_commit', [False, True])
+async def test_settled_rules_refresh_public_combat_without_mutating_encounter(scene, monkeypatch, recover_commit):
+    s = scene
+    monkeypatch.setattr(CombatEngine, '_active', {})
+    monkeypatch.setattr(CombatEngine, 'persist', lambda _session: None)
+    roles = {'client': 'owner', 'other': 'player', 'watcher': 'spectator'}
+    s.proto.session_manager.client_info['watcher'] = {'user_id': 1000}
+    monkeypatch.setattr(s.proto, '_get_client_role', roles.__getitem__)
+    npc = {'entity_id': 'sprite-npc', 'is_npc': True, 'hp': 6, 'max_hp': 12, 'armor_class': 13}
+    state = CombatEngine.start_combat('TEST01', s.table_id, ['sprite-npc'], combatants=[npc])
+    actor = state.combatants[0]
+    CombatEngine.add_condition('TEST01', actor.combatant_id, 'poisoned')
+    original = state.to_dict()
+
+    def publish_rules(hp, show_details):
+        return Message(MessageType.SESSION_RULES_UPDATE, {'rules': {
+            'show_npc_hp_to_players': hp,
+            'show_npc_ac_to_players': show_details,
+            'show_npc_conditions': show_details,
+        }})
+
+    initial_response = await dispatch(s, publish_rules('exact', True))
+    assert initial_response.type == MessageType.SUCCESS
+    initial_updates = {
+        recipient: message.data['combat'] for message, recipient in
+        (call.args for call in s.proto.send_to_client.call_args_list) if message.type == MessageType.COMBAT_STATE
+    }
+    assert set(initial_updates) == {'other', 'watcher'}
+    visible = initial_updates['other']['combatants'][0]
+    assert visible['hp'] == 6 and visible['armor_class'] == 13 and visible['conditions']
+    s.proto.send_to_client.reset_mock()
+    if recover_commit:
+        lose_commit(s, monkeypatch, committed=True)
+
+    response = await dispatch(s, publish_rules('none', False))
+
+    assert response.type == MessageType.SUCCESS
+    updated_views = {
+        recipient: message.data['combat'] for message, recipient in
+        (call.args for call in s.proto.send_to_client.call_args_list) if message.type == MessageType.COMBAT_STATE
+    }
+    assert set(updated_views) == {'other', 'watcher'}
+    for combat in updated_views.values():
+        assert combat['state_version'] == original['state_version']
+        [updated_actor] = combat['combatants']
+        assert {'hp', 'max_hp', 'hp_descriptor', 'armor_class', 'conditions'}.isdisjoint(updated_actor)
+    assert state.to_dict() == original
 
 
 @pytest.mark.parametrize('kind', ['game_mode_change', 'session_rules_update'])

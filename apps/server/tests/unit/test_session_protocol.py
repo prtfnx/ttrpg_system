@@ -49,6 +49,9 @@ class _ProtoStub(_SessionMixin):
     async def send_to_client(self, message, client_id):
         pass
 
+    async def _publish_combat_visibility(self):
+        pass
+
     async def _broadcast_error(self, client_id, error_message):
         pass
 

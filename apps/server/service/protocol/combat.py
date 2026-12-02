@@ -166,6 +166,21 @@ class _CombatMixin(_ProtocolBase):
 
         return await self._combat_state_message(state, message_type, client_id, context)
 
+    async def _publish_combat_visibility(self) -> None:
+        from service.combat_engine import CombatEngine
+
+        state = CombatEngine.get_state(self._get_session_code())
+        if state is None:
+            return
+        for recipient in self._combat_client_ids():
+            if is_dm(self._get_client_role(recipient)):
+                continue
+            try:
+                message = await self._combat_state_message(state, MessageType.COMBAT_STATE, recipient)
+                await self.send_to_client(message, recipient)
+            except Exception:
+                logger.exception('Updated combat visibility could not be delivered')
+
     def _get_combat_persistence_service(self) -> CombatPersistenceService | None:
         if hasattr(self, 'combat_persistence_service'):
             return self.combat_persistence_service

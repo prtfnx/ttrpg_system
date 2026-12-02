@@ -32,6 +32,9 @@ class _ProtocolBase:
     async def _execute_table_edit(self, request: Message, client_id: str) -> Message:
         raise NotImplementedError
 
+    async def _publish_combat_visibility(self) -> None:
+        raise NotImplementedError
+
     # Set by ServerProtocol.__init__
     table_manager: Any
     session_manager: Any

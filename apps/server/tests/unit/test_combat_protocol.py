@@ -286,6 +286,41 @@ class TestCombatCommand:
         assert resp.data["accepted"] is False
         assert resp.data["sequence_id"] == 10
 
+    @pytest.mark.parametrize('cached,default,override,expected', [
+        (True, False, None, False),
+        (False, False, None, False),
+        (True, False, True, True),
+        (True, True, False, False),
+    ])
+    async def test_start_combat_inherits_death_save_default(self, cached, default, override, expected, monkeypatch):
+        monkeypatch.setattr(CombatEngine, '_active', {})
+        monkeypatch.setattr(CombatEngine, 'persist', lambda _session: None)
+        proto = _ProtoStub()
+        table = VirtualTable('Protocol', 1000, 1000)
+        table.add_entity({'sprite_id': 'sprite-a', 'position': [0, 0], 'layer': 'tokens'})
+        proto.table_manager.tables_id['t1'] = table
+        rules = SessionRules.defaults('TST')
+        rules.death_saves_enabled = default
+        if cached:
+            proto._rules_cache['TST'] = (rules, 'free_roam')
+        else:
+            proto._rules_cache.clear()
+            monkeypatch.setattr('service.canvas_persistence_service.load_movement_policy',
+                                lambda _code: (rules, 'free_roam'))
+        command = {'type': 'start_combat', 'actor_id': '__encounter__', 'table_id': 't1', 'entity_ids': ['sprite-a']}
+        if override is not None:
+            command['settings'] = {'death_saves_enabled': override}
+
+        started = await proto.handle_combat_command(Message(MessageType.COMBAT_COMMAND, {
+            'sequence_id': 20, 'commands': [command],
+        }), 'c1')
+
+        assert started.type == MessageType.ACTION_RESULT, started.data.get('reason')
+        assert started.data['combat']['settings']['death_saves_enabled'] is expected
+        rules.death_saves_enabled = not expected
+        requested = await proto.handle_combat_state_request(Message(MessageType.COMBAT_STATE_REQUEST, {}), 'c1')
+        assert requested.data['combat']['settings']['death_saves_enabled'] is expected
+
     @pytest.mark.parametrize('restriction', ['cached_session', 'stored_session', 'encounter'])
     async def test_end_turn_setting_blocks_player_and_allows_dm(self, restriction, monkeypatch):
         monkeypatch.setattr(CombatEngine, '_active', {})

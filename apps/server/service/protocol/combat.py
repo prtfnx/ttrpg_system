@@ -427,21 +427,28 @@ class _CombatMixin(_ProtocolBase):
             else:
                 await self.broadcast_filtered(publication, token.layer if token else 'tokens', '')
 
+    async def _combat_session_rules(self, session_code: str) -> SessionRules:
+        cached = self._rules_cache.get(session_code)
+        if cached is None:
+            from service.canvas_persistence_service import load_movement_policy
+
+            rules, mode = await run_blocking(load_movement_policy, session_code)
+            cached = (rules or SessionRules.defaults(session_code), mode)
+            self._rules_cache[session_code] = cached
+        return cached[0]
+
     async def _run_combat_envelope(self, service, envelope, msg, client_id, draft=None, *, internal_expiry=False):
         context = self._combat_command_context(msg, client_id, draft)
         if internal_expiry:
             context = replace(context, internal_expiry=True, client_id='__reactions__', user_id=None)
-        elif not is_dm(context.role) and any(command.type == CombatCommandType.END_TURN for command in envelope.commands):
-            cached = self._rules_cache.get(context.session_code)
-            if cached is None:
-                from service.canvas_persistence_service import load_movement_policy
-
-                rules, mode = await run_blocking(load_movement_policy, context.session_code)
-                rules = rules or SessionRules.defaults(context.session_code)
-                self._rules_cache[context.session_code] = (rules, mode)
-            else:
-                rules = cached[0]
-            context = replace(context, allow_player_end_turn=rules.allow_player_end_turn)
+        else:
+            command_types = {command.type for command in envelope.commands}
+            dm = is_dm(context.role)
+            if (dm and CombatCommandType.START_COMBAT in command_types
+                    or not dm and CombatCommandType.END_TURN in command_types):
+                rules = await self._combat_session_rules(context.session_code)
+                context = replace(context, allow_player_end_turn=rules.allow_player_end_turn,
+                                  death_saves_enabled=rules.death_saves_enabled)
         return await service.apply_async(envelope, context)
 
     def _combat_command_context(self, msg, client_id, draft=None, role_override=None, user_override=None):

@@ -197,6 +197,7 @@ class CombatCommandContext:
     mover_role: Callable[[int], str | None] | None = None
     resume_context: Callable[[str, int], Any] | None = None
     allow_player_end_turn: bool = True
+    death_saves_enabled: bool = True
 
 
 @dataclass
@@ -828,7 +829,10 @@ class CombatCommandService:
                 combatants = await run_blocking(context.build_combatants, command.table_id, entity_ids, incoming_combatants)
             except CombatantSourceError as exc:
                 return {'error': str(exc)}
-        settings = CombatSettings.from_dict(command.settings) if command.settings else None
+        settings = CombatSettings.from_dict({
+            'death_saves_enabled': context.death_saves_enabled,
+            **(command.settings or {}),
+        })
         state = self._engine.start_combat(
             session_id=context.session_code,
             table_id=command.table_id,

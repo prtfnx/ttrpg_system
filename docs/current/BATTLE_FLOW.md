@@ -1,6 +1,6 @@
 # Battle flow
 
-Last source audit: 2026-12-01
+Last source audit: 2026-12-02
 
 Battle flow is command-oriented now. React can help the user plan a turn, and
 Rust/WASM can draw previews, but the server is the only place that accepts
@@ -479,6 +479,18 @@ explicit table inherit the encounter table before the currently viewed table.
 
 See [Combat commands](reference/COMBAT_COMMANDS.md#structured-action-definitions)
 for the metadata contract, accepted effects, authority checks and limitations.
+
+## Durable death-save stabilization
+
+The accepted third success is retained in the encounter's existing death-save
+counter. A non-defeated actor at 0 HP with three successes remains stable after
+reload. The accepted command receipt can replay without a new roll. A fresh
+request is rejected until stability clears. The snapshot and receipt use the
+same transaction, and the wire contract retains its existing fields.
+
+Older encounters where the third success was already cleared do not retain that
+historical status in their current snapshot. New stabilization is preserved
+through the normal save and restore path.
 
 ## Visible turn positions
 

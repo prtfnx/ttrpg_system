@@ -1,7 +1,10 @@
 """Rejected lifecycle transitions must not survive a database reconstruction."""
 import copy
+import json
+from unittest.mock import patch
 
 import pytest
+from core_table.dice import DiceRollResult
 from database.models import CombatActionJournal, CombatEncounter
 from service.combat_command_service import CombatCommandContext, CombatCommandService
 from service.combat_engine import CombatEngine
@@ -101,3 +104,36 @@ async def test_accepted_end_marks_snapshot_and_journal_in_one_commit(lifecycle):
         assert row.state_version == 2
         assert db.query(CombatActionJournal).count() == 2
     assert CombatEngine.restore(code) is None
+
+
+async def test_stabilization_survives_restore_and_receipt_replay(lifecycle):
+    factory, code, context, _, service, command, start = lifecycle
+    assert (await service.apply_async(start, context)).accepted
+    state = CombatEngine.get_state(code)
+    assert state is not None
+    actor_id = state.combatants[0].combatant_id
+    third_save = command(4, 'roll_death_save', actor_id=actor_id)
+    with patch('service.combat_engine.DiceEngine.roll',
+               return_value=DiceRollResult(total=15, rolls=[15], modifier=0, formula='1d20')):
+        for sequence in (2, 3):
+            assert (await service.apply_async(command(sequence, 'roll_death_save', actor_id=actor_id), context)).accepted
+        stabilized = await service.apply_async(third_save, context)
+    assert stabilized.accepted and stabilized.state_version == 4
+    assert stabilized.applied[0]['result']['result'] == 'stable'
+
+    CombatEngine._active.pop(code)
+    restored = CombatEngine.restore(code)
+    assert restored is not None and restored.combatants[0].is_stable()
+    with patch('service.combat_engine.DiceEngine.roll') as roll:
+        duplicate = await service.apply_async(third_save, context)
+        rejected = await service.apply_async(command(5, 'roll_death_save', actor_id=actor_id), context)
+        roll.assert_not_called()
+
+    assert duplicate.accepted and duplicate.duplicate and duplicate.state_version == 4
+    assert not rejected.accepted and 'stable' in rejected.reason
+    with factory() as db:
+        encounter = db.query(CombatEncounter).one()
+        saved = json.loads(encounter.combatants_json)
+        assert encounter.state_version == 4
+        assert saved[0]['hp'] == 0 and saved[0]['death_save_successes'] == 3
+        assert db.query(CombatActionJournal).count() == 4

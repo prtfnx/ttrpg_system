@@ -222,8 +222,9 @@ class CombatEngine:
         for c in state.combatants:
             if c.combatant_id == combatant_id:
                 result = DiceEngine.roll('1d20')
-                c.initiative = float(result.total + c.initiative_modifier)
-                return c.initiative
+                value = float(result.total + c.initiative_modifier)
+                cls.set_initiative(session_id, combatant_id, value)
+                return value
         return None
 
     # ── Turn Management ─────────────────────────────────────────────────────

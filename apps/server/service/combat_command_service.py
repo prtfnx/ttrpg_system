@@ -1173,6 +1173,8 @@ class CombatCommandService:
                 or str(context.user_id) not in actor.controlled_by
             ):
                 return "You do not control this combatant"
+            if command.type == CombatCommandType.ROLL_INITIATIVE and actor.initiative is not None:
+                return "Initiative is already assigned"
             return None
         current = state.get_current_combatant()
         if not current or current.combatant_id != actor_id:

@@ -7,6 +7,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from core_table.conditions import ActiveCondition, ConditionType
+from core_table.dice import DiceRollResult
 from core_table.table import VirtualTable
 from service.attack_resolver import AttackResult
 from service.combat_actions import available_combat_actions
@@ -735,8 +736,13 @@ def test_invalid_condition_rolls_back_earlier_trait_override():
     assert CombatEngine.get_state("cmd").combatants[1].damage_resistances == []
 
 
-def test_player_rolls_owned_initiative_outside_their_turn():
-    state, _actor, target = _state()
+@pytest.mark.parametrize('auto_sort', [False, True])
+def test_player_rolls_owned_initiative_outside_their_turn(auto_sort, monkeypatch):
+    monkeypatch.setattr(CombatEngine, 'persist', lambda _session: None)
+    state, actor, target = _state()
+    actor.initiative = 15
+    actor.has_action = False
+    state.settings.auto_sort_initiative = auto_sort
     service = CombatCommandService()
     envelope = service.parse_envelope({
         "sequence_id": 27,
@@ -746,11 +752,33 @@ def test_player_rolls_owned_initiative_outside_their_turn():
         }],
     })
 
-    result = service.apply(envelope, _context(role="player", user_id=2))
+    with patch('service.combat_engine.DiceEngine.roll',
+               return_value=DiceRollResult(formula='1d20', rolls=[20], modifier=0, total=20)):
+        result = service.apply(envelope, _context(role="player", user_id=2))
 
     assert result.accepted is True
     assert result.applied[0]["result"]["combatant_id"] == target.combatant_id
-    assert CombatEngine.get_state("cmd").combatants[1].initiative is not None
+    assert target.initiative == 20
+    assert state.combatants == ([target, actor] if auto_sort else [actor, target])
+    assert state.get_current_combatant() is actor
+    assert not actor.has_action
+
+
+def test_player_cannot_reroll_assigned_initiative():
+    state, _actor, target = _state()
+    target.initiative = 12
+    before = state.to_dict()
+    service = CombatCommandService()
+    envelope = service.parse_envelope({'sequence_id': 27, 'commands': [{
+        'type': 'roll_initiative', 'actor_id': target.combatant_id,
+    }]})
+
+    with patch('service.combat_engine.DiceEngine.roll') as roll:
+        result = service.apply(envelope, _context(role='player', user_id=2))
+        roll.assert_not_called()
+
+    assert not result.accepted and result.reason == 'Initiative is already assigned'
+    assert CombatEngine.get_state('cmd').to_dict() == before
 
 
 def test_player_cannot_roll_unowned_initiative():

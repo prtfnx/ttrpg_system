@@ -224,6 +224,11 @@ Owner-or-DM commands:
 - `roll_death_save`;
 - `resolve_opportunity_attack`.
 
+Players can roll initiative for controlled actors whose initiative is still
+unassigned. A DM can adjust an assigned value. Manual edits and rolls both
+follow the encounter's automatic sorting setting and preserve the current actor
+and spent resources.
+
 Normal turn commands:
 
 - `move`;

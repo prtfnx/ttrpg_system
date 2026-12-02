@@ -4,7 +4,7 @@ Audience: contributors reviewing server, React and Rust/WASM correctness.
 
 Status: current.
 
-Last source audit: 2026-11-30
+Last source audit: 2026-12-01
 
 The 17 November review found 20 concrete defects across command authority,
 state restoration, movement, public state projection and rendering. The table
@@ -261,3 +261,24 @@ respects the encounter's death-save setting.
 The full local suites passed 2908 server tests (125 environment skips) and 3588
 frontend tests. Ruff, Mypy, Pyright, TypeScript, changed-file ESLint, protocol
 binding freshness and current documentation checks passed.
+
+
+## Action eligibility and initiative follow-up, 1 December 2026
+
+The canonical combat command checks action and movement eligibility before
+spending resources. Movement and reaction settlement distinguish incapacitation
+from movement-blocking conditions. The browser disables ineligible controls and
+keeps existing drafts available when a preview closes.
+
+Help and Hide previously accepted and could spend an action without applying a
+mechanical effect. The browser omits the controls and rejects these entries in
+new submissions from existing plans. The server rejects new commands while
+retaining the legacy wire shapes for receipt compatibility.
+
+Rolling initiative now follows the same roster ordering as setting it and
+retains the current actor and their spent resources. Players can roll initiative
+once for an unassigned actor they control. DMs can still adjust initiative.
+
+Validation passed 2923 server tests (125 environment skips), 3597 frontend tests
+and 707 shared-core tests. Ruff, Mypy, Pyright, TypeScript, changed-file ESLint,
+protocol binding freshness and current documentation checks passed.

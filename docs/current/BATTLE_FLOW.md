@@ -1,6 +1,6 @@
 # Battle flow
 
-Last source audit: 2026-11-24
+Last source audit: 2026-12-01
 
 Battle flow is command-oriented now. React can help the user plan a turn, and
 Rust/WASM can draw previews, but the server is the only place that accepts
@@ -491,7 +491,8 @@ and browser rosters retain those entries so the current actor remains aligned.
 Retaining a defeated actor in initiative does not grant action or planning controls.
 When a roster edit or defeat status change moves the current actor to another
 index, the engine keeps that actor on turn and preserves spent resources. This
-applies to initiative re-sorting, removal of another combatant, and defeat or
+applies to initiative re-sorting after rolls or manual edits, removal of
+another combatant, and defeat or
 healing that changes the active roster. If the current actor is removed or
 excluded by `skip_defeated`, the next eligible actor starts a turn and refreshes
 their resources. Passing the end of initiative advances the round and ticks

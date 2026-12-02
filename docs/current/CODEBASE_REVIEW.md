@@ -4,7 +4,7 @@ Audience: contributors reviewing server, React and Rust/WASM correctness.
 
 Status: current.
 
-Last source audit: 2026-12-01
+Last source audit: 2026-12-02
 
 The 17 November review found 20 concrete defects across command authority,
 state restoration, movement, public state projection and rendering. The table
@@ -282,3 +282,21 @@ once for an unassigned actor they control. DMs can still adjust initiative.
 Validation passed 2923 server tests (125 environment skips), 3597 frontend tests
 and 707 shared-core tests. Ruff, Mypy, Pyright, TypeScript, changed-file ESLint,
 protocol binding freshness and current documentation checks passed.
+
+
+## Durable stabilization follow-up, 2 December 2026
+
+The third successful death save now stays in the saved encounter. An
+undefeated actor remains stable at 0 HP across restore, and duplicate requests
+return the accepted receipt. New rolls reject while stable. Damage that reaches
+the actor, healing above 0 HP and explicit DM HP overrides reset progress.
+Older snapshots that cleared the counters cannot recover that historical status.
+
+The initiative panel reads the existing validated health and save counters and
+shows Stable in place of the roll control. NPC counters follow the existing HP
+visibility policy, and the wire schema remains compatible with older messages.
+
+Validation passed 392 focused server tests, including a database restore and
+receipt replay regression, 3599 frontend tests and all 707 shared-core tests.
+Ruff, Mypy, Pyright, TypeScript, changed-file ESLint and Stylelint, protocol
+binding freshness and current documentation checks passed.

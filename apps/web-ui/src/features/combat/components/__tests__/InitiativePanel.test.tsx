@@ -1,7 +1,8 @@
 import { useGameStore } from '@/store';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { useCombatStore, type CombatSettings } from '../../stores/combatStore';
+import { decodeCombatState } from '../../services/combatStateAdapter';
 import { InitiativePanel } from '../InitiativePanel';
 
 const mockSend = vi.fn();
@@ -250,6 +251,26 @@ describe('InitiativePanel', () => {
     });
     render(<InitiativePanel />);
     expect(screen.getByTitle('Roll death save')).toBeInTheDocument();
+  });
+
+  it.each(['owner', 'player'])('shows restored stability to the %s and allows rolling after it clears', role => {
+    setupStore({ role });
+    const view = (successes: number) => decodeCombatState({
+      ...baseCombat,
+      combatants: [{
+        ...baseCombatant, hp: 0, is_npc: false, controlled_by: ['1'],
+        death_save_successes: successes, death_save_failures: 0,
+      }],
+    });
+    useCombatStore.getState().setCombat(view(3));
+
+    render(<InitiativePanel />);
+
+    expect(screen.getByText('Stable')).toBeInTheDocument();
+    expect(screen.queryByTitle('Roll death save')).not.toBeInTheDocument();
+    act(() => useCombatStore.getState().setCombat(view(0)));
+    expect(screen.queryByText('Stable')).not.toBeInTheDocument();
+    expect(screen.getByTitle('Roll death save')).toBeEnabled();
   });
 
   it.each(['defeated', 'disabled'])('hides death saves when the active combatant is %s', reason => {

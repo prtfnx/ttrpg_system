@@ -123,6 +123,12 @@
   flex-shrink: 0;
 }
 
+.stable {
+  color: var(--status-success-text);
+  font-size: var(--text-3xs);
+  flex-shrink: 0;
+}
+
 .pip {
   display: inline-block;
   width: var(--space-1-5);

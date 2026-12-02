@@ -35,6 +35,27 @@ function DeathSavePips({ successes, failures }: { successes: number; failures: n
   );
 }
 
+function DeathSaveStatus({ combatant, onRoll }: { combatant: Combatant; onRoll?: () => void }) {
+  if (combatant.hp !== 0) return null;
+  const successes = combatant.death_save_successes ?? 0;
+  const failures = combatant.death_save_failures ?? 0;
+
+  if (!combatant.is_defeated && successes >= 3) {
+    return <span className={styles.stable}>Stable</span>;
+  }
+
+  return (
+    <>
+      {!combatant.is_defeated && onRoll && (
+        <button type="button" className={styles.rollInitBtn} onClick={onRoll} title="Roll death save">
+          <Skull size={14} aria-hidden />
+        </button>
+      )}
+      {(successes > 0 || failures > 0) && <DeathSavePips successes={successes} failures={failures} />}
+    </>
+  );
+}
+
 export function InitiativePanel() {
   const combat = useCombatStore((s) => s.combat);
   const role = useGameStore((s) => s.sessionRole);
@@ -98,15 +119,12 @@ export function InitiativePanel() {
                 <Zap size={14} aria-hidden />
               </span>
             )}
-            {combat.settings?.death_saves_enabled !== false && c.hp === 0 && !c.is_defeated
-              && (dmMode || isControlledByMe(c)) && (
-              <button className={styles.rollInitBtn} onClick={() => rollDeathSave(c.combatant_id)} title="Roll death save">
-                <Skull size={14} aria-hidden />
-              </button>
-            )}
-            {c.hp === 0 && ((c.death_save_successes ?? 0) > 0 || (c.death_save_failures ?? 0) > 0) && (
-              <DeathSavePips successes={c.death_save_successes ?? 0} failures={c.death_save_failures ?? 0} />
-            )}
+            <DeathSaveStatus
+              combatant={c}
+              onRoll={combat.settings?.death_saves_enabled !== false && (dmMode || isControlledByMe(c))
+                ? () => rollDeathSave(c.combatant_id)
+                : undefined}
+            />
             {c.initiative === null && !c.is_defeated && (dmMode || isControlledByMe(c)) && (
               <button className={styles.rollInitBtn} onClick={() => rollInitiative(c.combatant_id)} title="Roll initiative">
                 <Dice5 size={14} aria-hidden />

@@ -8,7 +8,6 @@ from typing import Optional
 
 from .conditions import INCAPACITATING, ActiveCondition
 
-
 _IMMOBILIZING = frozenset({'grappled', 'paralyzed', 'petrified', 'restrained', 'stunned', 'unconscious'})
 
 

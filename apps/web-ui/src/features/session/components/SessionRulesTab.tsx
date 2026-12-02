@@ -141,7 +141,7 @@ export function SessionRulesTab() {
 
       <section>
         <h4>Combat</h4>
-        <Toggle label="Death saving throws" field="death_saves_enabled" draft={draft} update={update} />
+        <Toggle label="Death saving throws for new encounters" field="death_saves_enabled" draft={draft} update={update} />
         <Toggle label="Massive damage rule" field="massive_damage_rule" draft={draft} update={update} />
         <Toggle label="Enforce spell slots" field="enforce_spell_slots" draft={draft} update={update} />
         <Toggle label="Enforce range" field="enforce_range" draft={draft} update={update} />
@@ -153,6 +153,17 @@ export function SessionRulesTab() {
 
       <section>
         <h4>NPC Visibility</h4>
+        <Select<SessionRules['show_npc_hp_to_players']>
+          label="NPC hit points for players"
+          field="show_npc_hp_to_players"
+          options={[
+            { value: 'exact', label: 'Exact hit points' },
+            { value: 'descriptor', label: 'Health description' },
+            { value: 'none', label: 'Hidden' },
+          ]}
+          draft={draft}
+          update={update}
+        />
         <Toggle label="Show NPC AC to players" field="show_npc_ac_to_players" draft={draft} update={update} />
         <Toggle label="Show NPC conditions" field="show_npc_conditions" draft={draft} update={update} />
       </section>

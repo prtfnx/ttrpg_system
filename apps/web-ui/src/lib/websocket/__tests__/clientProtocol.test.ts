@@ -1553,6 +1553,36 @@ describe('WebClientProtocol', () => {
       expect(usePlanningStore.getState().isPlanningMode).toBe(false);
     });
 
+    it('replaces NPC details when combat visibility changes at the same state version', async () => {
+      const p = makeProtocol();
+      try {
+        await dispatch(p, 'welcome', combatRecoveryWelcome());
+        const combat = { combat_id: 'combat', table_id: 'table', phase: 'active', round_number: 1,
+          current_turn_index: 0, state_version: 12 };
+        const npc = { combatant_id: 'npc', entity_id: 'sprite', is_npc: true };
+        await dispatch(p, 'combat_state', { combat: { ...combat, combatants: [{
+          ...npc, hp: 6, max_hp: 12, armor_class: 13,
+          conditions: [{ condition_id: 'condition', condition_type: 'poisoned', source: 'dm',
+            duration_type: 'permanent', duration_remaining: null }],
+        }] } });
+        expect(useCombatStore.getState().combat?.combatants[0]).toMatchObject({
+          hp: 6, armor_class: 13, conditions: [{ condition_type: 'poisoned' }],
+        });
+
+        await dispatch(p, 'session_rules_changed', { rules: {
+          show_npc_hp_to_players: 'none', show_npc_ac_to_players: false, show_npc_conditions: false,
+        } });
+        await dispatch(p, 'combat_state', { combat: { ...combat, combatants: [npc] } });
+
+        const updated = useCombatStore.getState().combat;
+        expect(updated?.state_version).toBe(12);
+        expect(updated?.combatants[0]).toMatchObject({ hp: null, max_hp: null, conditions: [] });
+        expect(updated?.combatants[0]).not.toHaveProperty('armor_class');
+      } finally {
+        p.disconnect();
+      }
+    });
+
     it('ACTION_RESULT clears combat after an accepted end combat command', async () => {
       const p = makeProtocol();
       await dispatch(p, 'welcome', combatRecoveryWelcome());

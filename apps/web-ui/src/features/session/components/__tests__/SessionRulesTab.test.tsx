@@ -34,6 +34,23 @@ describe('SessionRulesTab', () => {
     ]);
   });
 
+  it('stages the new-encounter death-save default and each NPC health policy', () => {
+    render(<SessionRulesTab />);
+
+    const hitPoints = screen.getByLabelText('NPC hit points for players');
+    expect(hitPoints).toHaveValue('descriptor');
+    expect(within(hitPoints).getAllByRole('option').map(option => option.textContent)).toEqual([
+      'Exact hit points', 'Health description', 'Hidden',
+    ]);
+    fireEvent.change(hitPoints, { target: { value: 'exact' } });
+    expect(useSessionRulesStore.getState().draft.show_npc_hp_to_players).toBe('exact');
+    fireEvent.change(hitPoints, { target: { value: 'none' } });
+    fireEvent.click(screen.getByLabelText('Death saving throws for new encounters'));
+    expect(useSessionRulesStore.getState().draft).toMatchObject({
+      show_npc_hp_to_players: 'none', death_saves_enabled: false,
+    });
+  });
+
   it.each([false, true])('sends complete rules and retains the draft before confirmation (sent=%s)', sent => {
     const send = vi.fn((_message: Message) => sent);
     vi.spyOn(ProtocolService, 'getProtocol').mockReturnValue({ sendMessage: send } as never);

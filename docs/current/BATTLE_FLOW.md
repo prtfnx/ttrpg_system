@@ -480,6 +480,19 @@ explicit table inherit the encounter table before the currently viewed table.
 See [Combat commands](reference/COMBAT_COMMANDS.md#structured-action-definitions)
 for the metadata contract, accepted effects, authority checks and limitations.
 
+## Session combat rules
+
+In **Session Rules**, the death-save toggle sets the default for new encounters.
+A DM can override that default at encounter creation. An active encounter keeps
+its saved death-save setting when the session default changes.
+
+Under **NPC Visibility**, choose exact HP, a health description, or hidden HP.
+AC and conditions have separate toggles. Saving the rules refreshes the current
+combat view for players and spectators as soon as the server settles the save.
+The refresh keeps the same encounter version and replaces the previous view.
+See [Combat command results](reference/COMBAT_COMMANDS.md#server-result-messages) for how the
+server applies visibility to combat data.
+
 ## Durable death-save stabilization
 
 The accepted third success is retained in the encounter's existing death-save

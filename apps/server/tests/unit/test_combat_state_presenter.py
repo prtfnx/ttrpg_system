@@ -144,6 +144,28 @@ def test_boolean_hp_visibility_is_normalized():
     assert 'hp_descriptor' not in npc
 
 
+@pytest.mark.parametrize('role,hp_visibility,can_see', [
+    ('owner', 'none', True), ('player', 'full', True), ('player', 'descriptor', False),
+    ('player', 'none', False), ('spectator', 'none', False),
+])
+def test_npc_death_save_progress_follows_health_visibility(role, hp_visibility, can_see):
+    state = _state()
+    state.settings.show_npc_hp_to_players = hp_visibility
+    npc = state.combatants[1]
+    npc.hp = 0
+    npc.death_save_successes = 3
+    view = CombatStatePresenter.for_client(state, role, user_id=7)
+
+    assert view is not None
+    projected = next(c for c in view['combatants'] if c['combatant_id'] == npc.combatant_id)
+    if can_see:
+        assert projected['death_save_successes'] == 3
+        assert projected['death_save_failures'] == 0
+    else:
+        assert 'death_save_successes' not in projected
+        assert 'death_save_failures' not in projected
+
+
 def test_player_receives_npc_ac_when_session_setting_allows_it():
     state = _state()
     state.settings.show_npc_ac_to_players = True

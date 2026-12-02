@@ -332,10 +332,13 @@ class CombatEngine:
             absorbed = min(c.temp_hp, amount)
             c.temp_hp -= absorbed
             actual = amount - absorbed
-            c.hp = max(0, c.hp - actual)
-            # Downed ≠ defeated when death saves are on — let roll_death_save handle it
-            if c.hp == 0 and (not state.settings.death_saves_enabled or c.is_npc):
-                cls._set_defeated(state, c, True)
+            previous_hp = c.hp
+            c.hp = max(0, previous_hp - actual)
+            if actual > 0 and c.hp == 0:
+                if previous_hp > 0 or c.is_stable():
+                    c.reset_death_saves()
+                if not state.settings.death_saves_enabled or c.is_npc:
+                    cls._set_defeated(state, c, True)
             result: dict = {'new_hp': c.hp, 'temp_hp': c.temp_hp, 'absorbed': absorbed, 'defeated': c.is_defeated}
             # Concentration saving throw (Con save, DC = max(10, damage/2))
             if actual > 0 and c.concentration_spell:
@@ -359,7 +362,9 @@ class CombatEngine:
         for c in state.combatants:
             if c.combatant_id == combatant_id:
                 c.hp = min(c.max_hp, c.hp + amount)
-                cls._set_defeated(state, c, c.hp <= 0)
+                if c.hp > 0:
+                    c.reset_death_saves()
+                    cls._set_defeated(state, c, False)
                 return {'new_hp': c.hp}
         return {'error': 'not found'}
 
@@ -373,6 +378,7 @@ class CombatEngine:
         for c in state.combatants:
             if c.combatant_id == combatant_id:
                 c.hp = max(0, min(c.max_hp, hp))
+                c.reset_death_saves()
                 cls._set_defeated(state, c, c.hp <= 0)
                 return True
         return False
@@ -459,22 +465,20 @@ class CombatEngine:
 
     @classmethod
     def roll_death_save(cls, session_id: str, combatant_id: str) -> dict | None:
-        """Roll 1d20 death saving throw for a downed combatant.
-        Returns result dict or None if combatant not found / not downed."""
+        """Roll for an unstable, downed combatant, or return None if ineligible."""
         state = cls._active.get(session_id)
         if not state or not state.settings.death_saves_enabled:
             return None
         for c in state.combatants:
             if c.combatant_id != combatant_id:
                 continue
-            if c.hp > 0 or c.is_defeated:
+            if c.hp != 0 or c.is_defeated or c.is_stable():
                 return None
             roll = DiceEngine.roll('1d20').total
             if roll == 20:
                 c.hp = 1
                 cls._set_defeated(state, c, False)
-                c.death_save_successes = 0
-                c.death_save_failures = 0
+                c.reset_death_saves()
                 return {'roll': roll, 'result': 'stabilized', 'combatant_id': combatant_id}
             if roll == 1:
                 c.death_save_failures += 2
@@ -486,11 +490,10 @@ class CombatEngine:
                 cls._set_defeated(state, c, True)
                 return {'roll': roll, 'result': 'dead', 'combatant_id': combatant_id,
                         'successes': c.death_save_successes, 'failures': c.death_save_failures}
-            if c.death_save_successes >= 3:
-                c.death_save_successes = 0
+            if c.is_stable():
                 c.death_save_failures = 0
                 return {'roll': roll, 'result': 'stable', 'combatant_id': combatant_id,
-                        'successes': 3, 'failures': c.death_save_failures}
+                        'successes': c.death_save_successes, 'failures': c.death_save_failures}
             return {'roll': roll, 'result': 'success' if roll >= 10 else 'failure',
                     'combatant_id': combatant_id,
                     'successes': c.death_save_successes, 'failures': c.death_save_failures}

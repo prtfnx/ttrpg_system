@@ -99,6 +99,14 @@ class Combatant:
     def is_conscious(self) -> bool:
         return self.hp > 0
 
+    def is_stable(self) -> bool:
+        """Three completed saves persist until the actor takes damage or recovers HP."""
+        return self.hp == 0 and self.is_alive() and self.death_save_successes >= 3
+
+    def reset_death_saves(self) -> None:
+        self.death_save_successes = 0
+        self.death_save_failures = 0
+
     def can_act(self) -> bool:
         return not any(c.condition_type.value in INCAPACITATING for c in self.conditions)
 
@@ -163,6 +171,9 @@ class Combatant:
                 d.pop('hp')
                 d.pop('max_hp')
                 d.pop('temp_hp')
+            if 'hp' not in d:
+                d.pop('death_save_successes')
+                d.pop('death_save_failures')
             d.pop('ai_enabled')
             d.pop('ai_behavior')
             d.pop('controlled_by')

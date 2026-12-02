@@ -5,7 +5,7 @@ Audience: contributors changing combat mutations or combat UI send paths.
 Status: partial. This page catalogs the current command model and command
 types. Use source code for exact payload validation.
 
-Last source audit: 2026-12-01
+Last source audit: 2026-12-02
 
 ## Source of truth
 
@@ -250,8 +250,17 @@ must both allow players to end turns. The protocol uses the current session
 rules, loading them from storage if the session cache is cold. A DM can still
 end or skip the current turn. The initiative panel lets DMs skip a defeated
 current actor retained by `skip_defeated: false`, or remove them from combat.
-`roll_death_save` requires a downed, undefeated actor and enabled encounter
-death saves. A defeated actor is rejected before rolling.
+`roll_death_save` requires an unstable, undefeated actor at 0 HP and enabled
+encounter death saves. Three successes stabilize the actor at 0 HP. The engine
+retains those successes, clears failures, and rejects fresh rolls while the
+actor is stable. A natural 20 restores 1 HP and resets both counters. Manual
+roll timing and controller or DM authorization remain in effect.
+
+Stability clears when positive damage remains after resistance, immunity and
+temporary HP, or when healing raises HP above 0. Healing that leaves HP at 0
+preserves the current downed or defeated state. Explicit DM HP overrides reset
+both counters. Public NPC views omit death-save counters when exact HP is
+withheld.
 
 ## Server result messages
 

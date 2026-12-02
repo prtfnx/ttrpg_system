@@ -566,6 +566,9 @@ class CombatCommandService:
             }
 
         if command.type == CombatCommandType.ROLL_DEATH_SAVE:
+            actor = self._get_combatant(state, actor_id)
+            if actor is not None and actor.is_stable():
+                return {"error": "Combatant is stable and does not need a death save"}
             result = self._engine.roll_death_save(context.session_code, actor_id)
             if result is None:
                 return {"error": "Cannot roll — combatant is not downed"}

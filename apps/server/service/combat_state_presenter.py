@@ -53,11 +53,15 @@ class CombatStatePresenter:
             return view
 
         settings = getattr(state, 'settings', None)
-        visibility_source = session_rules if session_rules is not None else settings
-        visibility = CombatStatePresenter._npc_hp_visibility(
-            getattr(visibility_source, 'show_npc_hp_to_players', 'descriptor'))
-        show_npc_ac = bool(getattr(visibility_source, 'show_npc_ac_to_players', False))
-        show_npc_conditions = session_rules is None or session_rules.show_npc_conditions
+        if session_rules is None:
+            visibility = CombatStatePresenter._npc_hp_visibility(
+                getattr(settings, 'show_npc_hp_to_players', 'descriptor'))
+            show_npc_ac = getattr(settings, 'show_npc_ac_to_players', False) is True
+        else:
+            value = session_rules.show_npc_hp_to_players
+            visibility = value if value in ('exact', 'descriptor', 'none') else 'none'
+            show_npc_ac = session_rules.show_npc_ac_to_players is True
+        show_npc_conditions = session_rules is None or session_rules.show_npc_conditions is True
         view = state.to_dict_for_player(visibility)
         if session_rules is not None and 'settings' in view:
             view['settings']['show_npc_hp_to_players'] = visibility
@@ -157,7 +161,7 @@ class CombatStatePresenter:
         }
         CombatStatePresenter._sanitize_event_context(
             data, visible_combatants,
-            show_npc_conditions=session_rules is None or session_rules.show_npc_conditions,
+            show_npc_conditions=session_rules is None or session_rules.show_npc_conditions is True,
         )
         data['combat'] = combat
         return data

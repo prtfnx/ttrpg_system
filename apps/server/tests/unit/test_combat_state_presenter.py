@@ -178,6 +178,19 @@ def test_player_receives_npc_ac_when_session_setting_allows_it():
     assert npc['armor_class'] == 13
 
 
+def test_malformed_stored_visibility_cannot_enable_npc_disclosure():
+    rules = SessionRules.from_dict({
+        'session_id': 'session-1', 'show_npc_hp_to_players': True,
+        'show_npc_ac_to_players': 'false', 'show_npc_conditions': 'false',
+    })
+
+    view = CombatStatePresenter.for_client(_state(), 'player', user_id=7, session_rules=rules)
+
+    assert view is not None
+    npc = next(actor for actor in view['combatants'] if actor['combatant_id'] == 'npc-1')
+    assert {'hp', 'hp_descriptor', 'armor_class', 'conditions'}.isdisjoint(npc)
+
+
 def test_player_event_context_uses_only_visible_combatants():
     data = CombatStatePresenter.message_for_client(
         _state(),

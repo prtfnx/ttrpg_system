@@ -179,6 +179,9 @@ export type CombatSettingsWire = {
   "ai_auto_act"?: boolean;
   "death_saves_enabled"?: boolean;
   "critical_hit_rule"?: string;
+  "actions_per_turn"?: number;
+  "bonus_actions_per_turn"?: number;
+  "reactions_per_turn"?: number;
 };
 
 export type CombatStateData = {
@@ -217,6 +220,9 @@ export type CombatantWire = {
   "has_action"?: boolean;
   "has_bonus_action"?: boolean;
   "has_reaction"?: boolean;
+  "actions_remaining"?: number;
+  "bonus_actions_remaining"?: number;
+  "reactions_remaining"?: number;
   "has_movement"?: boolean;
   "movement_remaining"?: number;
   "movement_speed"?: number;

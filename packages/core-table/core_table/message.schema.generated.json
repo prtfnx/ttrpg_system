@@ -3588,6 +3588,21 @@
         "has_reaction": {
           "type": "boolean"
         },
+        "actions_remaining": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000000
+        },
+        "bonus_actions_remaining": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000000
+        },
+        "reactions_remaining": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000000
+        },
         "has_movement": {
           "type": "boolean"
         },
@@ -3787,6 +3802,21 @@
         },
         "critical_hit_rule": {
           "type": "string"
+        },
+        "actions_per_turn": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000000
+        },
+        "bonus_actions_per_turn": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000000
+        },
+        "reactions_per_turn": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000000
         }
       },
       "required": [],

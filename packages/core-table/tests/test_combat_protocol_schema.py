@@ -71,6 +71,26 @@ def test_combat_state_allows_empty_ended_and_role_filtered_views(combat):
     assert Message.from_dict({"type": "combat_state", "data": {"combat": combat}})
 
 
+def test_combat_state_carries_turn_limits_and_remaining_counts():
+    wire = combat_state()
+    wire['settings'] = {'actions_per_turn': 2, 'bonus_actions_per_turn': 0, 'reactions_per_turn': 3}
+    wire['combatants'][0].update(actions_remaining=1, bonus_actions_remaining=0, reactions_remaining=2)
+
+    assert Message.from_dict({'type': 'combat_state', 'data': {'combat': wire}}).data['combat'] == wire
+
+
+@pytest.mark.parametrize('invalid', [-1, 1.5, True, '2', 1_000_001])
+def test_turn_resource_counts_require_bounded_integers(invalid):
+    wire = combat_state()
+    wire['combatants'][0]['actions_remaining'] = invalid
+    with pytest.raises(ValueError, match='Invalid protocol message'):
+        Message.from_dict({'type': 'combat_state', 'data': {'combat': wire}})
+    wire['combatants'][0]['actions_remaining'] = 0
+    wire['settings'] = {'reactions_per_turn': invalid}
+    with pytest.raises(ValueError, match='Invalid protocol message'):
+        Message.from_dict({'type': 'combat_state', 'data': {'combat': wire}})
+
+
 @pytest.mark.parametrize("receipt", [
     {"status": "accepted", "state_version": 1},
     {"status": "absent", "current_state_version": 1, "encounter_ended": True},

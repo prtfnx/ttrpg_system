@@ -5,7 +5,7 @@ Audience: contributors changing combat mutations or combat UI send paths.
 Status: partial. This page catalogs the current command model and command
 types. Use source code for exact payload validation.
 
-Last source audit: 2026-12-02
+Last source audit: 2026-12-03
 
 ## Source of truth
 
@@ -250,9 +250,10 @@ must both allow players to end turns. The protocol uses the current session
 rules, loading them from storage if the session cache is cold. A DM can still
 end or skip the current turn. The initiative panel lets DMs skip a defeated
 current actor retained by `skip_defeated: false`, or remove them from combat.
-New encounters inherit the current session death-save setting. A DM can supply
-an explicit `death_saves_enabled` value in `start_combat.settings`. The resulting
-encounter setting persists and applies for the lifetime of that encounter.
+New encounters inherit the current session death-save and critical-hit settings.
+A DM can explicitly set `death_saves_enabled` and `critical_hit_rule` in
+`start_combat.settings`. The chosen settings persist for the encounter lifetime.
+Critical-hit modes are `double_dice`, `max_dice`, and `double_total`.
 
 `roll_death_save` requires an unstable, undefeated actor at 0 HP and enabled
 encounter death saves. Three successes stabilize the actor at 0 HP. The engine

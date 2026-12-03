@@ -142,7 +142,17 @@ export function SessionRulesTab() {
       <section>
         <h4>Combat</h4>
         <Toggle label="Death saving throws for new encounters" field="death_saves_enabled" draft={draft} update={update} />
-        <Toggle label="Massive damage rule" field="massive_damage_rule" draft={draft} update={update} />
+        <Select<SessionRules['critical_hit_rule']>
+          label="Critical hits for new encounters"
+          field="critical_hit_rule"
+          options={[
+            { value: 'double_dice', label: 'Roll double damage dice' },
+            { value: 'max_dice', label: 'Maximize damage dice' },
+            { value: 'double_total', label: 'Double total damage' },
+          ]}
+          draft={draft}
+          update={update}
+        />
         <Toggle label="Enforce spell slots" field="enforce_spell_slots" draft={draft} update={update} />
         <Toggle label="Enforce range" field="enforce_range" draft={draft} update={update} />
         <Toggle label="Enforce cover" field="enforce_cover" draft={draft} update={update} />

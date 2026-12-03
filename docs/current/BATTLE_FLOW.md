@@ -1,6 +1,6 @@
 # Battle flow
 
-Last source audit: 2026-12-02
+Last source audit: 2026-12-03
 
 Battle flow is command-oriented now. React can help the user plan a turn, and
 Rust/WASM can draw previews, but the server is the only place that accepts
@@ -482,9 +482,10 @@ for the metadata contract, accepted effects, authority checks and limitations.
 
 ## Session combat rules
 
-In **Session Rules**, the death-save toggle sets the default for new encounters.
-A DM can override that default at encounter creation. An active encounter keeps
-its saved death-save setting when the session default changes.
+In **Session Rules**, choose the death-save and critical-hit defaults for new
+encounters. A DM can override those defaults at encounter creation. The saved
+defaults govern the encounter for its lifetime. The DM adjudicates massive
+damage using the existing combat overrides.
 
 Range, cover, and spell-slot settings apply to subsequent commands in the
 current encounter after the rules save settles. Turning off **Enforce spell

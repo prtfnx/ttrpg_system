@@ -821,6 +821,17 @@ class CombatCommandService:
 
         from core_table.combat import CombatSettings
 
+        critical_rule = (context.session_rules.critical_hit_rule if context.session_rules is not None
+                         else CombatSettings.critical_hit_rule)
+        critical_rules = ('double_dice', 'max_dice', 'double_total')
+        settings = CombatSettings.from_dict({
+            'death_saves_enabled': context.death_saves_enabled,
+            'critical_hit_rule': critical_rule if critical_rule in critical_rules else CombatSettings.critical_hit_rule,
+            **(command.settings or {}),
+        })
+        if settings.critical_hit_rule not in critical_rules:
+            return {"error": "Unsupported critical hit rule"}
+
         incoming_combatants = [item for item in command.combatants if isinstance(item, dict)]
         entity_ids = list(command.entity_ids)
         if not entity_ids:
@@ -831,10 +842,6 @@ class CombatCommandService:
                 combatants = await run_blocking(context.build_combatants, command.table_id, entity_ids, incoming_combatants)
             except CombatantSourceError as exc:
                 return {'error': str(exc)}
-        settings = CombatSettings.from_dict({
-            'death_saves_enabled': context.death_saves_enabled,
-            **(command.settings or {}),
-        })
         state = self._engine.start_combat(
             session_id=context.session_code,
             table_id=command.table_id,

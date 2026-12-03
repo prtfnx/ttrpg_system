@@ -51,6 +51,19 @@ describe('SessionRulesTab', () => {
     });
   });
 
+  it('offers supported critical hit defaults and leaves massive damage to the DM', () => {
+    render(<SessionRulesTab />);
+
+    const critical = screen.getByLabelText('Critical hits for new encounters');
+    expect(critical).toHaveValue('double_dice');
+    expect(within(critical).getAllByRole('option').map(option => option.getAttribute('value'))).toEqual([
+      'double_dice', 'max_dice', 'double_total',
+    ]);
+    fireEvent.change(critical, { target: { value: 'max_dice' } });
+    expect(useSessionRulesStore.getState().draft.critical_hit_rule).toBe('max_dice');
+    expect(screen.queryByLabelText('Massive damage rule')).not.toBeInTheDocument();
+  });
+
   it.each([false, true])('sends complete rules and retains the draft before confirmation (sent=%s)', sent => {
     const send = vi.fn((_message: Message) => sent);
     vi.spyOn(ProtocolService, 'getProtocol').mockReturnValue({ sendMessage: send } as never);

@@ -479,7 +479,7 @@ class TestCombatCommand:
         (True, False, True, True),
         (True, True, False, False),
     ])
-    async def test_start_combat_inherits_death_save_default(self, cached, default, override, expected, monkeypatch):
+    async def test_start_combat_inherits_encounter_defaults(self, cached, default, override, expected, monkeypatch):
         monkeypatch.setattr(CombatEngine, '_active', {})
         monkeypatch.setattr(CombatEngine, 'persist', lambda _session: None)
         proto = _ProtoStub()
@@ -488,6 +488,7 @@ class TestCombatCommand:
         proto.table_manager.tables_id['t1'] = table
         rules = SessionRules.defaults('TST')
         rules.death_saves_enabled = default
+        rules.critical_hit_rule = 'max_dice'
         if cached:
             proto._rules_cache['TST'] = (rules, 'free_roam')
         else:
@@ -496,7 +497,7 @@ class TestCombatCommand:
                                 lambda _code: (rules, 'free_roam'))
         command = {'type': 'start_combat', 'actor_id': '__encounter__', 'table_id': 't1', 'entity_ids': ['sprite-a']}
         if override is not None:
-            command['settings'] = {'death_saves_enabled': override}
+            command['settings'] = {'death_saves_enabled': override, 'critical_hit_rule': 'double_total'}
 
         started = await proto.handle_combat_command(Message(MessageType.COMBAT_COMMAND, {
             'sequence_id': 20, 'commands': [command],
@@ -504,9 +505,27 @@ class TestCombatCommand:
 
         assert started.type == MessageType.ACTION_RESULT, started.data.get('reason')
         assert started.data['combat']['settings']['death_saves_enabled'] is expected
+        expected_critical = 'max_dice' if override is None else 'double_total'
+        assert started.data['combat']['settings']['critical_hit_rule'] == expected_critical
         rules.death_saves_enabled = not expected
+        rules.critical_hit_rule = 'double_dice'
         requested = await proto.handle_combat_state_request(Message(MessageType.COMBAT_STATE_REQUEST, {}), 'c1')
         assert requested.data['combat']['settings']['death_saves_enabled'] is expected
+        assert requested.data['combat']['settings']['critical_hit_rule'] == expected_critical
+
+    async def test_start_combat_rejects_unknown_critical_hit_rule(self, monkeypatch):
+        monkeypatch.setattr(CombatEngine, '_active', {})
+        proto = _ProtoStub()
+        command = {'type': 'start_combat', 'actor_id': '__encounter__', 'table_id': 't1',
+                   'settings': {'critical_hit_rule': 'unsupported'}}
+
+        response = await proto.handle_combat_command(Message(MessageType.COMBAT_COMMAND, {
+            'sequence_id': 20, 'commands': [command],
+        }), 'c1')
+
+        assert response.type == MessageType.ACTION_REJECTED
+        assert response.data['reason'] == 'Unsupported critical hit rule'
+        assert CombatEngine.get_state('TST') is None
 
     @pytest.mark.parametrize('restriction', ['cached_session', 'stored_session', 'encounter'])
     async def test_end_turn_setting_blocks_player_and_allows_dm(self, restriction, monkeypatch):

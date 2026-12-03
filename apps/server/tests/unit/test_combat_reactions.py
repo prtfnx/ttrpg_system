@@ -124,6 +124,33 @@ async def test_movement_waits_without_spending_and_controlled_reaction_completes
     response = await apply(game, reply(game), context("player", 1), sequence=2)
     assert response.applied[0]["result"]["movement_status"] == "completed"
     assert mover.movement_remaining == 17.5 and not reactor.has_reaction
+
+
+async def test_two_triggered_reactions_spend_the_budget_until_the_reactors_turn(game, monkeypatch):
+    table, state, mover, reactor, _, context = game
+    second = Combatant('second', 'second-token', is_npc=True, hp=20, max_hp=20)
+    table.add_entity({'sprite_id': second.entity_id, 'position': [50, 25], 'layer': 'tokens'})
+    state.combatants.insert(1, second)
+    state.settings.reactions_per_turn = 2
+    reactor.reset_turn_resources(state.settings)
+    monkeypatch.setattr('service.attack_resolver.AttackResolver.resolve_attack',
+                        lambda *_args, **_kwargs: AttackResult(hit=True, damage_dealt=2))
+
+    for actor, sequence, remaining in ((mover, 1, 1), (second, 3, 0)):
+        pending = await apply(game, {**move_payload(game), 'actor_id': actor.combatant_id}, sequence=sequence)
+        assert pending.applied[0]['result']['status'] == 'awaiting_reactions'
+        await apply(game, {**reply(game), 'target_id': actor.combatant_id}, context('player', 1),
+                    sequence=sequence + 1)
+        assert reactor.reactions_remaining == remaining
+        assert CombatState.from_dict(state.to_dict()).combatants[2].reactions_remaining == remaining
+        if remaining:
+            CombatEngine.next_turn('reactions')
+
+    assert state.get_current_combatant() is second
+    assert not eligible_triggers(state, table, second, [(50, 25), (175, 25)])
+    CombatEngine.next_turn('reactions')
+    assert state.get_current_combatant() is reactor
+    assert reactor.reactions_remaining == 2
     assert state.pending_movement is None
     assert context  # movement is staged until protocol publication
     assert mover.hp <= 20

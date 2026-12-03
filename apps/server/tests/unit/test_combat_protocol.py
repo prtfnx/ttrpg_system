@@ -489,6 +489,7 @@ class TestCombatCommand:
         rules = SessionRules.defaults('TST')
         rules.death_saves_enabled = default
         rules.critical_hit_rule = 'max_dice'
+        rules.actions_per_turn, rules.bonus_actions_per_turn, rules.reactions_per_turn = 2, 0, 3
         if cached:
             proto._rules_cache['TST'] = (rules, 'free_roam')
         else:
@@ -497,7 +498,8 @@ class TestCombatCommand:
                                 lambda _code: (rules, 'free_roam'))
         command = {'type': 'start_combat', 'actor_id': '__encounter__', 'table_id': 't1', 'entity_ids': ['sprite-a']}
         if override is not None:
-            command['settings'] = {'death_saves_enabled': override, 'critical_hit_rule': 'double_total'}
+            command['settings'] = {'death_saves_enabled': override, 'critical_hit_rule': 'double_total',
+                                   'actions_per_turn': 4}
 
         started = await proto.handle_combat_command(Message(MessageType.COMBAT_COMMAND, {
             'sequence_id': 20, 'commands': [command],
@@ -507,11 +509,22 @@ class TestCombatCommand:
         assert started.data['combat']['settings']['death_saves_enabled'] is expected
         expected_critical = 'max_dice' if override is None else 'double_total'
         assert started.data['combat']['settings']['critical_hit_rule'] == expected_critical
+        [actor] = started.data['combat']['combatants']
+        expected_actions = 2 if override is None else 4
+        assert (actor['actions_remaining'], actor['bonus_actions_remaining'], actor['reactions_remaining']) == (
+            expected_actions, 0, 3,
+        )
         rules.death_saves_enabled = not expected
         rules.critical_hit_rule = 'double_dice'
+        rules.actions_per_turn = 0
+        turn = await proto.handle_combat_command(Message(MessageType.COMBAT_COMMAND, {
+            'sequence_id': 21, 'commands': [{'type': 'end_turn', 'actor_id': actor['combatant_id']}],
+        }), 'c1')
+        assert turn.type == MessageType.ACTION_RESULT
         requested = await proto.handle_combat_state_request(Message(MessageType.COMBAT_STATE_REQUEST, {}), 'c1')
         assert requested.data['combat']['settings']['death_saves_enabled'] is expected
         assert requested.data['combat']['settings']['critical_hit_rule'] == expected_critical
+        assert requested.data['combat']['combatants'][0]['actions_remaining'] == expected_actions
 
     async def test_start_combat_rejects_unknown_critical_hit_rule(self, monkeypatch):
         monkeypatch.setattr(CombatEngine, '_active', {})
@@ -526,6 +539,22 @@ class TestCombatCommand:
         assert response.type == MessageType.ACTION_REJECTED
         assert response.data['reason'] == 'Unsupported critical hit rule'
         assert CombatEngine.get_state('TST') is None
+
+    async def test_dm_grants_add_to_counts_and_reject_invalid_amounts(self, action_scene):
+        s = action_scene
+        command = {'type': 'dm_override', 'actor_id': s.actor.combatant_id, 'override_type': 'grant_resource',
+                   'resource': 'bonus_action'}
+        for sequence, amount in enumerate((0, -1, 1.5, 1_000_000), start=25):
+            denied = await s.proto.handle_combat_command(Message(MessageType.COMBAT_COMMAND, {
+                'sequence_id': sequence, 'commands': [{**command, 'value': amount}],
+            }), 'dm')
+            assert denied.type == MessageType.ACTION_REJECTED
+        accepted = await s.proto.handle_combat_command(Message(MessageType.COMBAT_COMMAND, {
+            'sequence_id': 29, 'commands': [{**command, 'value': 2}],
+        }), 'dm')
+        assert accepted.type == MessageType.ACTION_RESULT
+        actor = next(item for item in accepted.data['combat']['combatants'] if item['entity_id'] == 'hero')
+        assert actor['bonus_actions_remaining'] == 3
 
     @pytest.mark.parametrize('restriction', ['cached_session', 'stored_session', 'encounter'])
     async def test_end_turn_setting_blocks_player_and_allows_dm(self, restriction, monkeypatch):

@@ -3,6 +3,7 @@
 import math
 from dataclasses import replace
 
+from core_table.combat import ActionCost
 from core_table.pathfinding import PathfindingSystem
 from core_table.session_rules import SessionRules
 from pydantic import ValidationError
@@ -144,9 +145,8 @@ def apply_combat_action(service, command, context, state, actor_id):
             attack_bonus=action.attack_bonus, damage_formula=action.damage_formula, damage_type=action.damage_type,
             attack_type=action.attack_type, weapon_range_ft=action.range_ft, table=table, rules=rules,
         )
-    if not actor.has_reaction:
+    if not actor.adjust_turn_resource(ActionCost.REACTION, -1):
         return {'error': 'Reaction already used'}
-    actor.has_reaction = False
     from service.attack_resolver import AttackResolver
 
     resolver = AttackResolver(rules)

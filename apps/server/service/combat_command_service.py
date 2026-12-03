@@ -12,7 +12,7 @@ from typing import Any, Awaitable, Callable, Literal, Optional
 
 from core_table.combat import CombatAction, CombatState
 from core_table.dice import validate_dice_formula
-from core_table.session_rules import SessionRules
+from core_table.session_rules import TURN_RESOURCE_LIMIT_FIELDS, SessionRules, is_turn_resource_count
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 from service.combat_action_commands import apply_combat_action
 from service.combat_movement import CombatMovementDraft
@@ -821,14 +821,23 @@ class CombatCommandService:
 
         from core_table.combat import CombatSettings
 
-        critical_rule = (context.session_rules.critical_hit_rule if context.session_rules is not None
-                         else CombatSettings.critical_hit_rule)
+        rules = context.session_rules or SessionRules.defaults(context.session_code)
+        critical_rule = rules.critical_hit_rule
         critical_rules = ('double_dice', 'max_dice', 'double_total')
-        settings = CombatSettings.from_dict({
-            'death_saves_enabled': context.death_saves_enabled,
-            'critical_hit_rule': critical_rule if critical_rule in critical_rules else CombatSettings.critical_hit_rule,
-            **(command.settings or {}),
-        })
+        limits = {}
+        for name in TURN_RESOURCE_LIMIT_FIELDS:
+            limit = getattr(rules, name)
+            if is_turn_resource_count(limit):
+                limits[name] = limit
+        try:
+            settings = CombatSettings.from_dict({
+                'death_saves_enabled': context.death_saves_enabled,
+                'critical_hit_rule': critical_rule if critical_rule in critical_rules else CombatSettings.critical_hit_rule,
+                **limits,
+                **(command.settings or {}),
+            })
+        except ValueError as exc:
+            return {'error': str(exc)}
         if settings.critical_hit_rule not in critical_rules:
             return {"error": "Unsupported critical hit rule"}
 

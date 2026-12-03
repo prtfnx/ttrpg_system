@@ -152,10 +152,10 @@ class CombatEngine:
                 ))
         cls._active[session_id] = state
 
-        if state.settings.auto_roll_npc_initiative:
-            for c in state.combatants:
-                if c.is_npc and c.initiative is None:
-                    c.initiative = float(random.randint(1, 20) + c.initiative_modifier)
+        for c in state.combatants:
+            c.reset_turn_resources(state.settings)
+            if state.settings.auto_roll_npc_initiative and c.is_npc and c.initiative is None:
+                c.initiative = float(random.randint(1, 20) + c.initiative_modifier)
 
         fsm = CombatFSM(state)
         fsm.transition(CombatPhase.ACTIVE, state.settings)
@@ -181,6 +181,7 @@ class CombatEngine:
         if not state:
             return None
         c = cls._combatant_from_payload(str(entity_id), kwargs)
+        c.reset_turn_resources(state.settings)
         state.combatants.append(c)
         return c
 
@@ -288,14 +289,10 @@ class CombatEngine:
 
         state.current_turn_index = index
         current = active[index]
-        current.has_action = True
-        current.has_bonus_action = True
-        current.has_reaction = True
+        current.reset_turn_resources(state.settings)
         current.movement_remaining = current.movement_speed
         current.is_dodging = False
         current.is_disengaging = False
-        current.attacks_used_this_action = 0
-
         return {
             'combatant_id': current.combatant_id,
             'name': current.name,
@@ -391,20 +388,17 @@ class CombatEngine:
     def dm_grant_resource(cls, session_id: str, combatant_id: str,
                           resource: str, amount: float = 1) -> bool:
         state = cls._active.get(session_id)
-        if not state:
+        if not state or not math.isfinite(amount) or amount <= 0:
             return False
         for c in state.combatants:
             if c.combatant_id != combatant_id:
                 continue
-            if resource == 'action':
-                c.has_action = True
-            elif resource == 'bonus_action':
-                c.has_bonus_action = True
-            elif resource == 'reaction':
-                c.has_reaction = True
-            elif resource == 'movement':
+            if resource == 'movement':
                 c.movement_remaining += amount
-            return True
+                return True
+            if resource in (ActionCost.ACTION, ActionCost.BONUS_ACTION, ActionCost.REACTION) and amount == int(amount):
+                return c.adjust_turn_resource(ActionCost(resource), int(amount))
+            return False
         return False
 
     @classmethod

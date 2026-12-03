@@ -7,7 +7,7 @@ from enum import Enum
 from typing import Optional
 
 from .conditions import INCAPACITATING, ActiveCondition
-from .session_rules import TURN_RESOURCE_LIMIT_FIELDS, is_turn_resource_count
+from .session_rules import TURN_RESOURCE_LIMIT_FIELDS, SessionRules, is_turn_resource_count
 
 _IMMOBILIZING = frozenset({'grappled', 'paralyzed', 'petrified', 'restrained', 'stunned', 'unconscious'})
 
@@ -142,6 +142,12 @@ class Combatant:
 
     def has_attack_in_progress(self) -> bool:
         return 0 < self.attacks_used_this_action < self.attacks_per_action
+
+    def reset_turn_resources(self, limits: CombatSettings | SessionRules) -> None:
+        self.actions_remaining = limits.actions_per_turn
+        self.bonus_actions_remaining = limits.bonus_actions_per_turn
+        self.reactions_remaining = limits.reactions_per_turn
+        self.attacks_used_this_action = 0
 
     def is_alive(self) -> bool:
         return not self.is_defeated

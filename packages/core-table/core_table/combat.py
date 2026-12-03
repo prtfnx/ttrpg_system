@@ -52,6 +52,11 @@ _TURN_RESOURCE_FLAGS = {
     'has_bonus_action': 'bonus_actions_remaining',
     'has_reaction': 'reactions_remaining',
 }
+_TURN_RESOURCE_COUNTERS = {
+    ActionCost.ACTION: 'actions_remaining',
+    ActionCost.BONUS_ACTION: 'bonus_actions_remaining',
+    ActionCost.REACTION: 'reactions_remaining',
+}
 
 
 @dataclass
@@ -124,6 +129,19 @@ class Combatant:
     @has_reaction.setter
     def has_reaction(self, available: bool) -> None:
         self.reactions_remaining = max(1, self.reactions_remaining) if available else 0
+
+    def remaining_turn_resource(self, cost: ActionCost) -> int:
+        return getattr(self, _TURN_RESOURCE_COUNTERS[cost])
+
+    def adjust_turn_resource(self, cost: ActionCost, amount: int) -> bool:
+        remaining = self.remaining_turn_resource(cost) + amount
+        if not is_turn_resource_count(remaining):
+            return False
+        setattr(self, _TURN_RESOURCE_COUNTERS[cost], remaining)
+        return True
+
+    def has_attack_in_progress(self) -> bool:
+        return 0 < self.attacks_used_this_action < self.attacks_per_action
 
     def is_alive(self) -> bool:
         return not self.is_defeated
@@ -223,6 +241,12 @@ class Combatant:
             if not is_turn_resource_count(values[count]):
                 raise ValueError(f'Invalid combatant resource count: {count}')
         c = cls(**values)
+        if 'actions_remaining' not in data and c.has_attack_in_progress():
+            if c.has_action:
+                # Legacy encounters charged the action on the final strike.
+                c.actions_remaining = 0
+            else:
+                c.attacks_used_this_action = 0
         c.conditions = [ActiveCondition.from_dict(x) for x in data.get('conditions', [])]
         return c
 

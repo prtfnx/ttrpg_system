@@ -516,7 +516,7 @@ def _two_combatant(session: str = 'ma'):
 _ATTACK_HIT = AttackResult(hit=True, damage_dealt=5)
 
 
-def test_multiattack_action_not_consumed_after_first_hit():
+def test_multiattack_spends_on_first_strike_but_retains_remaining_strikes():
     state, a, b = _two_combatant('ma1')
     a.attacks_per_action = 2
     a.has_action = True
@@ -526,8 +526,10 @@ def test_multiattack_action_not_consumed_after_first_hit():
             MockAR.return_value.resolve_attack.return_value = _ATTACK_HIT
             CombatEngine.execute_attack('ma1', a.combatant_id, b.combatant_id, 0, '1d6', 'slashing')
 
-    assert a.has_action is True  # still has action after 1 of 2 attacks
+    assert a.has_action is False
     assert a.attacks_used_this_action == 1
+    assert 'error' in CombatEngine.execute_utility('ma1', a.combatant_id, 'dash')
+    assert 'error' in CombatEngine.execute_spell('ma1', a.combatant_id, 'Bolt', 0, [])
 
 
 def test_multiattack_action_consumed_after_all_attacks():
@@ -541,7 +543,7 @@ def test_multiattack_action_consumed_after_all_attacks():
             CombatEngine.execute_attack('ma2', a.combatant_id, b.combatant_id, 0, '1d6', 'slashing')
             CombatEngine.execute_attack('ma2', a.combatant_id, b.combatant_id, 0, '1d6', 'slashing')
 
-    assert a.has_action is False  # action consumed after 2nd attack
+    assert a.has_action is False
     assert a.attacks_used_this_action == 2
 
 
@@ -558,6 +560,36 @@ def test_multiattack_third_attack_blocked():
             result = CombatEngine.execute_attack('ma3', a.combatant_id, b.combatant_id, 0, '1d6', 'slashing')
 
     assert 'error' in result
+
+
+def test_each_additional_action_can_start_one_more_multiattack():
+    _, attacker, target = _two_combatant('two-attack-actions')
+    attacker.actions_remaining = attacker.attacks_per_action = 2
+
+    with patch('service.attack_resolver.AttackResolver') as resolver:
+        resolver.return_value.resolve_attack.return_value = _ATTACK_HIT
+        for remaining in (1, 1, 0, 0):
+            result = CombatEngine.execute_attack('two-attack-actions', attacker.combatant_id,
+                                                target.combatant_id, 0, '1d6', 'slashing')
+            assert result['hit'] is True
+            assert attacker.actions_remaining == remaining
+        assert CombatEngine.execute_attack('two-attack-actions', attacker.combatant_id,
+                                          target.combatant_id, 0, '1d6', 'slashing') == {'error': 'No action remaining'}
+
+    assert target.hp == 30
+
+
+def test_reverting_an_attack_restores_the_attacker_budget_and_target_hp():
+    _, attacker, target = _two_combatant('revert-attack-count')
+    attacker.actions_remaining = attacker.attacks_per_action = 2
+    with patch('service.attack_resolver.AttackResolver') as resolver:
+        resolver.return_value.resolve_attack.return_value = _ATTACK_HIT
+        CombatEngine.execute_attack('revert-attack-count', attacker.combatant_id,
+                                    target.combatant_id, 0, '1d6', 'slashing')
+
+    assert (attacker.actions_remaining, attacker.attacks_used_this_action, target.hp) == (1, 1, 45)
+    assert CombatEngine.dm_revert_last_action('revert-attack-count')
+    assert (attacker.actions_remaining, attacker.attacks_used_this_action, target.hp) == (2, 0, 50)
 
 
 def test_attacks_reset_on_new_turn():

@@ -47,6 +47,14 @@ def test_legacy_availability_restores_turn_counts_without_changing_other_resourc
     assert actor.hp == 8
 
 
+@pytest.mark.parametrize('had_action', [True, False])
+def test_legacy_partial_multiattack_preserves_only_an_unspent_attack_group(had_action):
+    actor = Combatant.from_dict({'combatant_id': 'c1', 'entity_id': 'e1',
+        'has_action': had_action, 'attacks_per_action': 3, 'attacks_used_this_action': 1})
+    assert actor.actions_remaining == 0
+    assert actor.has_attack_in_progress() is had_action
+
+
 @pytest.mark.parametrize('invalid', [-1, 1.5, True, '2', 1_000_001])
 def test_persisted_resource_counts_and_limits_reject_invalid_values(invalid):
     with pytest.raises(ValueError, match='Invalid encounter resource limit'):

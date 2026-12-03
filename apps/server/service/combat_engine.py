@@ -6,6 +6,7 @@ import uuid
 from dataclasses import fields
 
 from core_table.combat import (
+    ActionCost,
     CombatAction,
     Combatant,
     CombatPhase,
@@ -445,8 +446,9 @@ class CombatEngine:
         last = state.action_log.pop()
         if not last.state_before:
             return False
-        # Restore the combatant snapshot
+        # Restore the target and the separate action budget of the attacker.
         snap = last.state_before
+        attack = snap.get('attacker', {})
         for c in state.combatants:
             if c.combatant_id == snap.get('combatant_id'):
                 c.hp = snap.get('hp', c.hp)
@@ -454,7 +456,13 @@ class CombatEngine:
                 c.has_action = snap.get('has_action', c.has_action)
                 c.has_bonus_action = snap.get('has_bonus_action', c.has_bonus_action)
                 c.movement_remaining = snap.get('movement_remaining', c.movement_remaining)
-                cls._set_defeated(state, c, c.hp <= 0)
+                c.concentration_spell = snap.get('concentration_spell', c.concentration_spell)
+                cls._set_defeated(state, c, snap.get('is_defeated', c.hp <= 0))
+                break
+        for c in state.combatants:
+            if c.combatant_id == attack.get('combatant_id'):
+                c.actions_remaining = attack['actions_remaining']
+                c.attacks_used_this_action = attack['attacks_used_this_action']
                 break
         return True
 
@@ -646,7 +654,8 @@ class CombatEngine:
             return {'error': 'Combatant not found'}
         if target.is_defeated:
             return {'error': 'Target is already defeated'}
-        if not attacker.has_action and attacker.attacks_used_this_action >= attacker.attacks_per_action:
+        continuing_attack = attacker.has_attack_in_progress()
+        if not continuing_attack and not attacker.has_action:
             return {'error': 'No action remaining'}
 
         rules = rules or SessionRules(session_id=session_id, critical_hit_rule=state.settings.critical_hit_rule)
@@ -665,9 +674,9 @@ class CombatEngine:
             'is_defeated': target.is_defeated,
             'concentration_spell': target.concentration_spell,
         }
-        attacker_before = {
+        state_before['attacker'] = {
             'combatant_id': attacker_id,
-            'has_action': attacker.has_action,
+            'actions_remaining': attacker.actions_remaining,
             'attacks_used_this_action': attacker.attacks_used_this_action,
         }
 
@@ -681,14 +690,14 @@ class CombatEngine:
             combat=state,
         )
 
+        if not continuing_attack:
+            attacker.adjust_turn_resource(ActionCost.ACTION, -1)
+            attacker.attacks_used_this_action = 0
+        attacker.attacks_used_this_action += 1
+
         damage_result: dict = {}
         if result.hit:
             damage_result = cls.apply_damage(session_id, target_id, result.damage_dealt, damage_type)
-
-        # Consume action after all attacks used
-        attacker.attacks_used_this_action += 1
-        if attacker.attacks_used_this_action >= attacker.attacks_per_action:
-            attacker.has_action = False
 
         # Log for audit / undo
         action = CombatAction(
@@ -704,7 +713,7 @@ class CombatEngine:
                     'damage': result.damage_dealt}],
             outcome='hit' if result.hit else 'miss',
             damage_dealt=result.damage_dealt,
-            state_before={**state_before, **attacker_before},
+            state_before=state_before,
             timestamp=time.time(),
         )
         state.action_log.append(action)
@@ -736,10 +745,9 @@ class CombatEngine:
             return {'error': 'Combatant cannot act'}
         if action_type == 'dash' and not c.can_move():
             return {'error': 'Combatant cannot dash while unable to move'}
-        if not c.has_action:
+        if not c.adjust_turn_resource(ActionCost.ACTION, -1):
             return {'error': 'No action remaining'}
 
-        c.has_action = False
         if action_type == 'dash':
             c.movement_remaining += c.movement_speed
         elif action_type == 'dodge':
@@ -826,7 +834,7 @@ class CombatEngine:
         if not result.success:
             return {'error': result.reason}
 
-        caster.has_action = False
+        caster.adjust_turn_resource(ActionCost.ACTION, -1)
         if is_concentration:
             caster.concentration_spell = spell_name
 

@@ -1,7 +1,8 @@
 """Tests for combat data models and CombatFSM."""
 from typing import Any
 
-from core_table.combat import Combatant, CombatPhase, CombatState
+import pytest
+from core_table.combat import Combatant, CombatPhase, CombatSettings, CombatState
 from core_table.combat_fsm import CombatFSM
 from core_table.conditions import ActiveCondition, ConditionType
 
@@ -30,6 +31,28 @@ def test_combatant_serialization():
     restored = Combatant.from_dict(d)
     assert restored.combatant_id == c.combatant_id
     assert restored.hp == c.hp
+
+
+def test_turn_resource_counts_round_trip_with_derived_availability():
+    actor = make_combatant(actions_remaining=2, bonus_actions_remaining=0, reactions_remaining=3)
+    data = actor.to_dict()
+    assert (data['has_action'], data['has_bonus_action'], data['has_reaction']) == (True, False, True)
+    assert Combatant.from_dict({**data, 'has_action': False}) == actor
+
+
+def test_legacy_availability_restores_turn_counts_without_changing_other_resources():
+    actor = Combatant.from_dict({'combatant_id': 'c1', 'entity_id': 'e1', 'hp': 8,
+        'has_action': False, 'has_bonus_action': True, 'has_reaction': False})
+    assert (actor.actions_remaining, actor.bonus_actions_remaining, actor.reactions_remaining) == (0, 1, 0)
+    assert actor.hp == 8
+
+
+@pytest.mark.parametrize('invalid', [-1, 1.5, True, '2', 1_000_001])
+def test_persisted_resource_counts_and_limits_reject_invalid_values(invalid):
+    with pytest.raises(ValueError, match='Invalid encounter resource limit'):
+        CombatSettings.from_dict({'reactions_per_turn': invalid})
+    with pytest.raises(ValueError, match='Invalid combatant resource count'):
+        Combatant.from_dict({'combatant_id': 'c1', 'entity_id': 'e1', 'actions_remaining': invalid})
 
 
 def test_combatant_hp_visibility_descriptor():

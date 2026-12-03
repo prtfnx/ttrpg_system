@@ -1,6 +1,13 @@
 from dataclasses import asdict, dataclass, field
 from typing import Optional
 
+MAX_TURN_RESOURCE_COUNT = 1_000_000
+TURN_RESOURCE_LIMIT_FIELDS = ('actions_per_turn', 'bonus_actions_per_turn', 'reactions_per_turn')
+
+
+def is_turn_resource_count(value: object) -> bool:
+    return type(value) is int and 0 <= value <= MAX_TURN_RESOURCE_COUNT
+
 
 @dataclass
 class SessionRules:
@@ -77,10 +84,9 @@ class SessionRules:
             errors.append("out_of_bounds_movement must be 'all', 'dm_only' or 'none'")
         if self.default_movement_speed <= 0:
             errors.append("default_movement_speed must be > 0")
-        if self.actions_per_turn < 0:
-            errors.append("actions_per_turn must be >= 0")
-        if self.bonus_actions_per_turn < 0:
-            errors.append("bonus_actions_per_turn must be >= 0")
+        for name in TURN_RESOURCE_LIMIT_FIELDS:
+            if not is_turn_resource_count(getattr(self, name)):
+                errors.append(f"{name} must be an integer from 0 through {MAX_TURN_RESOURCE_COUNT}")
         if self.explore_movement_per_round < 0:
             errors.append("explore_movement_per_round must be >= 0")
         valid_diagonal = {"standard", "alternate", "realistic"}

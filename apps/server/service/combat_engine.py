@@ -39,7 +39,10 @@ class CombatEngine:
     _COMBATANT_PAYLOAD_FIELDS = {
         field.name
         for field in fields(Combatant)
-        if field.name not in {'combatant_id', 'entity_id', 'movement_remaining'}
+        if field.name not in {
+            'combatant_id', 'entity_id', 'movement_remaining',
+            'actions_remaining', 'bonus_actions_remaining', 'reactions_remaining', 'attacks_used_this_action',
+        }
     }
 
     @classmethod

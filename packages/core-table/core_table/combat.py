@@ -7,6 +7,7 @@ from enum import Enum
 from typing import Optional
 
 from .conditions import INCAPACITATING, ActiveCondition
+from .session_rules import TURN_RESOURCE_LIMIT_FIELDS, is_turn_resource_count
 
 _IMMOBILIZING = frozenset({'grappled', 'paralyzed', 'petrified', 'restrained', 'stunned', 'unconscious'})
 
@@ -46,6 +47,13 @@ class ActionCost(str, Enum):
     LAIR = "lair"
 
 
+_TURN_RESOURCE_FLAGS = {
+    'has_action': 'actions_remaining',
+    'has_bonus_action': 'bonus_actions_remaining',
+    'has_reaction': 'reactions_remaining',
+}
+
+
 @dataclass
 class Combatant:
     combatant_id: str
@@ -54,9 +62,9 @@ class Combatant:
     name: str = ""
     initiative: Optional[float] = None
     initiative_modifier: int = 0
-    has_action: bool = True
-    has_bonus_action: bool = True
-    has_reaction: bool = True
+    actions_remaining: int = 1
+    bonus_actions_remaining: int = 1
+    reactions_remaining: int = 1
     has_movement: bool = True
     movement_remaining: float = 30
     movement_speed: float = 30
@@ -93,6 +101,30 @@ class Combatant:
     save_modifiers: dict[str, int] = field(default_factory=dict)
     actor_actions: list[dict] = field(default_factory=list)
 
+    @property
+    def has_action(self) -> bool:
+        return self.actions_remaining > 0
+
+    @has_action.setter
+    def has_action(self, available: bool) -> None:
+        self.actions_remaining = max(1, self.actions_remaining) if available else 0
+
+    @property
+    def has_bonus_action(self) -> bool:
+        return self.bonus_actions_remaining > 0
+
+    @has_bonus_action.setter
+    def has_bonus_action(self, available: bool) -> None:
+        self.bonus_actions_remaining = max(1, self.bonus_actions_remaining) if available else 0
+
+    @property
+    def has_reaction(self) -> bool:
+        return self.reactions_remaining > 0
+
+    @has_reaction.setter
+    def has_reaction(self, available: bool) -> None:
+        self.reactions_remaining = max(1, self.reactions_remaining) if available else 0
+
     def is_alive(self) -> bool:
         return not self.is_defeated
 
@@ -126,6 +158,9 @@ class Combatant:
             'initiative': self.initiative, 'initiative_modifier': self.initiative_modifier,
             'has_action': self.has_action, 'has_bonus_action': self.has_bonus_action,
             'has_reaction': self.has_reaction, 'has_movement': self.has_movement,
+            'actions_remaining': self.actions_remaining,
+            'bonus_actions_remaining': self.bonus_actions_remaining,
+            'reactions_remaining': self.reactions_remaining,
             'movement_remaining': self.movement_remaining, 'movement_speed': self.movement_speed,
             'hp': self.hp, 'max_hp': self.max_hp, 'temp_hp': self.temp_hp,
             'armor_class': self.armor_class,
@@ -181,7 +216,13 @@ class Combatant:
 
     @classmethod
     def from_dict(cls, data: dict) -> 'Combatant':
-        c = cls(**{k: v for k, v in data.items() if k != 'conditions'})
+        values = {k: v for k, v in data.items() if k != 'conditions'}
+        for flag, count in _TURN_RESOURCE_FLAGS.items():
+            available = values.pop(flag, True)
+            values.setdefault(count, int(available is True))
+            if not is_turn_resource_count(values[count]):
+                raise ValueError(f'Invalid combatant resource count: {count}')
+        c = cls(**values)
         c.conditions = [ActiveCondition.from_dict(x) for x in data.get('conditions', [])]
         return c
 
@@ -226,6 +267,14 @@ class CombatSettings:
     ai_auto_act: bool = False
     death_saves_enabled: bool = True
     critical_hit_rule: str = "double_dice"
+    actions_per_turn: int = 1
+    bonus_actions_per_turn: int = 1
+    reactions_per_turn: int = 1
+
+    def __post_init__(self) -> None:
+        for name in TURN_RESOURCE_LIMIT_FIELDS:
+            if not is_turn_resource_count(getattr(self, name)):
+                raise ValueError(f'Invalid encounter resource limit: {name}')
 
     def to_dict(self) -> dict:
         return self.__dict__.copy()

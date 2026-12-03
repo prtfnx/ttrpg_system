@@ -486,6 +486,13 @@ In **Session Rules**, the death-save toggle sets the default for new encounters.
 A DM can override that default at encounter creation. An active encounter keeps
 its saved death-save setting when the session default changes.
 
+Range, cover, and spell-slot settings apply to subsequent commands in the
+current encounter after the rules save settles. Turning off **Enforce spell
+slots** lets a caster use an authorized leveled spell with zero slots and
+preserves any slots they have. The spell still spends an action. The browser
+enables these spells in both immediate and planned controls, and DMs can select
+a spell level for manual damage.
+
 Under **NPC Visibility**, choose exact HP, a health description, or hidden HP.
 AC and conditions have separate toggles. Saving the rules refreshes the current
 combat view for players and spectators as soon as the server settles the save.

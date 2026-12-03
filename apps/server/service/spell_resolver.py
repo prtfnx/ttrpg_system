@@ -50,14 +50,13 @@ class SpellResolver:
             validate_dice_formula(damage_formula)
         if effect is not None and effect not in {'attack_roll', 'saving_throw', 'automatic'}:
             return SpellResult(success=False, reason='Unsupported spell effect')
-        # Enforce spell slots (cantrips are level 0 — free)
-        if spell_level > 0:
+        result = SpellResult(success=True)
+        if spell_level > 0 and self.rules.enforce_spell_slots is not False:
             available = caster.spell_slots.get(spell_level, 0)
             if available <= 0:
                 return SpellResult(success=False, reason=f"No level-{spell_level} spell slots remaining")
             caster.spell_slots[spell_level] = available - 1
-
-        result = SpellResult(success=True, slot_used=spell_level)
+            result.slot_used = spell_level
 
         # Drop concentration if replacing
         if is_concentration and caster.concentration_spell and caster.concentration_spell != spell_name:

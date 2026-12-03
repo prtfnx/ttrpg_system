@@ -2,8 +2,11 @@
 import os
 import sys
 
+import pytest
+
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', '..'))
 
+from core_table.session_rules import SessionRules
 from service.combat_engine import CombatEngine
 
 
@@ -36,6 +39,20 @@ def test_no_slots_returns_error():
     result = CombatEngine.execute_spell('sc2', cid, 'Magic Missile', 1, [])
     assert 'error' in result
     assert 'slot' in result['error'].lower()
+
+
+@pytest.mark.parametrize('slots', [0, 2])
+def test_spell_slot_enforcement_off_casts_without_consuming_slots(slots):
+    state, cid = _caster('unmetered-spell-slots', {1: slots})
+    rules = SessionRules(session_id=state.session_id, enforce_spell_slots=False)
+
+    result = CombatEngine.execute_spell(state.session_id, cid, 'Magic Missile', 1, [], rules=rules)
+
+    assert 'error' not in result
+    assert result['slot_used'] == 0
+    assert result['slots_remaining'] == slots
+    assert state.combatants[0].spell_slots[1] == slots
+    assert not state.combatants[0].has_action
 
 
 def test_cantrip_level_0_never_consumes_slots():

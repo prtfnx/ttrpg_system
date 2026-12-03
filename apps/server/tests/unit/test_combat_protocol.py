@@ -409,6 +409,31 @@ class TestCombatCommand:
         assert 'range' in response.data['reason']
         assert s.actor.has_reaction
 
+    async def test_session_can_cast_without_slots(self, action_scene):
+        s = action_scene
+        s.actor.actor_actions[1]['combat']['spell_level'] = 1
+        s.actor.spell_slots = {1: 0}
+        spell = next(item for item in available_combat_actions(s.actor) if item.kind == 'spell')
+        command = {**s.commands['cast_spell'], 'action_id': spell.action_id}
+
+        rejected = await s.proto.handle_combat_command(Message(MessageType.COMBAT_COMMAND, {
+            'sequence_id': 35, 'commands': [command],
+        }), 'c1')
+        assert rejected.type == MessageType.ACTION_REJECTED
+        assert 'slots remaining' in rejected.data['reason']
+
+        s.proto._rules_cache['TST'][0].enforce_spell_slots = False
+        allowed = await s.proto.handle_combat_command(Message(MessageType.COMBAT_COMMAND, {
+            'sequence_id': 36, 'commands': [command],
+        }), 'c1')
+
+        assert allowed.type == MessageType.ACTION_RESULT, allowed.data.get('reason')
+        result = allowed.data['applied'][0]['result']
+        assert result['slot_used'] == result['slots_remaining'] == 0
+        state = CombatEngine.get_state('TST')
+        assert state is not None
+        assert next(actor for actor in state.combatants if actor.entity_id == 'enemy').hp == 14
+
     async def test_invalid_payload_returns_rejected(self):
         proto = _ProtoStub(role="player")
 

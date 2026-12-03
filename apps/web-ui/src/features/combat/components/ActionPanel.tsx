@@ -11,6 +11,8 @@ import { useSessionRulesStore } from '../stores/sessionRulesStore';
 import styles from './ActionPanel.module.css';
 import { getCurrentTurnCombatant } from '../services/combatTurnOrder';
 
+const SPELL_LEVELS = Array.from({ length: 10 }, (_, level) => String(level));
+
 function plannedActionId(prefix: string): string {
   return globalThis.crypto?.randomUUID?.() ?? `${prefix}-${Date.now()}`;
 }
@@ -21,6 +23,7 @@ export function ActionPanel() {
   const role = useGameStore((s) => s.sessionRole);
   const dmMode = isDM(role);
   const sessionEndTurn = useSessionRulesStore((s) => s.rules?.allow_player_end_turn);
+  const enforceSpellSlots = useSessionRulesStore((s) => s.rules?.enforce_spell_slots !== false);
   const { sendAttack, sendSpell, sendUtilityAction } = useCombatCommands();
   const isPlanningMode = usePlanningStore((s) => s.isPlanningMode);
   const addAction = usePlanningStore((s) => s.addAction);
@@ -55,11 +58,13 @@ export function ActionPanel() {
   const spells = (current.available_actions ?? []).filter((action) => action.kind === 'spell');
   const attack = attacks.find((action) => action.action_id === attackId) ?? attacks[0];
   const spell = spells.find((action) => action.action_id === spellId) ?? spells[0];
-  const spellHasSlot = spell && (spell.spell_level === 0 || Number(current.spell_slots?.[spell.spell_level]) > 0);
-  const availableSpellLevels = Object.entries(current.spell_slots ?? {})
+  const spellHasRequiredSlot = spell && (
+    !enforceSpellSlots || spell.spell_level === 0 || Number(current.spell_slots?.[spell.spell_level]) > 0
+  );
+  const availableSpellLevels = enforceSpellSlots ? Object.entries(current.spell_slots ?? {})
     .filter(([, slots]) => Number(slots) > 0)
     .map(([level]) => level)
-    .sort((a, b) => Number(a) - Number(b));
+    .sort((a, b) => Number(a) - Number(b)) : SPELL_LEVELS;
   const selectedSpellLevel = availableSpellLevels.includes(spellLevel)
     ? spellLevel
     : availableSpellLevels[0] ?? spellLevel;
@@ -97,7 +102,7 @@ export function ActionPanel() {
   };
 
   const castSpell = () => {
-    if (!selectedTargetId || (manual ? !selectedSpellLevel || !spellName.trim() : !spellHasSlot)) return;
+    if (!selectedTargetId || (manual ? !selectedSpellLevel || !spellName.trim() : !spellHasRequiredSlot)) return;
     const name = manual ? spellName.trim() : spell!.name;
     if (isPlanningMode) {
       addAction({
@@ -244,7 +249,7 @@ export function ActionPanel() {
           </label>
           {manual && <div className={styles.row}>
             <label className={styles.field}>
-              <span>Slot</span>
+              <span>{enforceSpellSlots ? 'Slot' : 'Spell level'}</span>
               <select
                 className={styles.select}
                 value={selectedSpellLevel}
@@ -259,7 +264,7 @@ export function ActionPanel() {
           </div>}
           <button
             className={styles.btn}
-            disabled={noAction || noTarget || (manual ? !spellName.trim() : !spellHasSlot)}
+            disabled={noAction || noTarget || (manual ? !spellName.trim() : !spellHasRequiredSlot)}
             onClick={castSpell}
             title="Cast spell (action)"
           >

@@ -1,5 +1,5 @@
 import { useGameStore } from '@/store';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AvailableCombatAction } from '../../stores/combatStore';
 import { useCombatStore } from '../../stores/combatStore';
@@ -464,6 +464,47 @@ describe('ActionPanel', () => {
     expect(mockOptionalProtocol.sendMessage.mock.calls[0]?.[0]?.data.commands).toEqual([
       { type: 'cast_spell', actor_id: 'c1', target_ids: ['target'], table_id: 'table1', action_id: 'bolt' },
     ]);
+  });
+
+  it.each([false, true])('enables leveled spells when slot enforcement is turned off (planning=%s)', planning => {
+    const actor = makeCombatant({ available_actions: [bolt], spell_slots: { 1: 0 } });
+    const target = makeCombatant({ combatant_id: 'target' });
+    useCombatStore.setState({ combat: { ...baseCombat, combatants: [actor, target] } });
+    usePlanningStore.setState({ isPlanningMode: planning, selectedSpriteId: actor.entity_id });
+    render(<ActionPanel />);
+
+    const cast = screen.getByRole('button', { name: /cast spell/i });
+    expect(cast).toBeDisabled();
+    act(() => useSessionRulesStore.getState().setRules({
+      session_id: 'session1', ...DEFAULT_RULES, enforce_spell_slots: false,
+    }));
+    expect(cast).toBeEnabled();
+    fireEvent.click(cast);
+
+    if (planning) {
+      expect(usePlanningStore.getState().queue[0]).toMatchObject({ action_id: 'bolt', action_type: 'cast_spell' });
+    } else {
+      expect(mockOptionalProtocol.sendMessage.mock.calls[0]?.[0]?.data.commands[0]).toMatchObject({
+        type: 'cast_spell', action_id: 'bolt', target_ids: ['target'],
+      });
+    }
+  });
+
+  it('offers spell levels for DM manual damage without any slots when enforcement is off', () => {
+    useGameStore.setState({ sessionRole: 'owner' });
+    useSessionRulesStore.getState().setRules({ session_id: 'session1', ...DEFAULT_RULES, enforce_spell_slots: false });
+    const actor = makeCombatant({ available_actions: [], spell_slots: {} });
+    const target = makeCombatant({ combatant_id: 'target' });
+    useCombatStore.setState({ combat: { ...baseCombat, combatants: [actor, target] } });
+    render(<ActionPanel />);
+
+    fireEvent.click(screen.getByLabelText('Manual damage (DM)'));
+    fireEvent.change(screen.getByLabelText('Spell level'), { target: { value: '2' } });
+    fireEvent.click(screen.getByRole('button', { name: /cast spell/i }));
+
+    expect(mockOptionalProtocol.sendMessage.mock.calls[0]?.[0]?.data.commands[0]).toMatchObject({
+      type: 'cast_spell', manual: true, effect: 'automatic', spell_level: 2,
+    });
   });
 
   it('sends utility actions through combat_command', () => {

@@ -400,7 +400,11 @@ inside a batch. Missing token geometry, invalid units, excess/duplicate/hidden
 player targets, closed sight-blocking walls and out-of-range targets are rejected
 before spending actions, reactions, slots, or concentration. Range uses table
 units converted to feet and token positions, with no extra range allowance.
-Cover zones continue to affect attack rolls. Sight also checks shared obstacle
+**Enforce range** and **Enforce cover** use the current session rules. Turning
+range off skips the distance limit for attacks and spells. Opportunity attacks
+still require melee reach, and every action still checks target eligibility and
+line of sight. When cover is off, cover zones are ignored by attack rolls, spell
+attack rolls, and the DM attack preview. Sight still checks shared obstacle
 boundaries, including transformed rectangles, ellipses, closed polygons and
 world-space lines. Player vision receives these boundaries separately from
 editable sprite metadata.

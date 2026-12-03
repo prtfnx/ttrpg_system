@@ -12,6 +12,7 @@ from typing import Any, Awaitable, Callable, Literal, Optional
 
 from core_table.combat import CombatAction, CombatState
 from core_table.dice import validate_dice_formula
+from core_table.session_rules import SessionRules
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 from service.combat_action_commands import apply_combat_action
 from service.combat_movement import CombatMovementDraft
@@ -198,6 +199,7 @@ class CombatCommandContext:
     resume_context: Callable[[str, int], Any] | None = None
     allow_player_end_turn: bool = True
     death_saves_enabled: bool = True
+    session_rules: SessionRules | None = None
 
 
 @dataclass

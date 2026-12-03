@@ -628,10 +628,9 @@ class CombatEngine:
         attack_type: str = 'melee',
         weapon_range_ft: float = 5.0,
         table=None,
-        rules=None,
+        rules: SessionRules | None = None,
     ) -> dict:
         """Resolve an attack server-authoritatively. Returns result dict."""
-        from core_table.session_rules import SessionRules
         from service.attack_resolver import AttackResolver
 
         state = cls._active.get(session_id)
@@ -647,13 +646,13 @@ class CombatEngine:
         if not attacker.has_action and attacker.attacks_used_this_action >= attacker.attacks_per_action:
             return {'error': 'No action remaining'}
 
-        # Range check using entity positions
-        if table is not None:
+        rules = rules or SessionRules(session_id=session_id, critical_hit_rule=state.settings.critical_hit_rule)
+        # Direct engine calls also check range unless the session disables it.
+        if table is not None and rules.enforce_range is not False:
             range_err = cls._check_range(state, attacker, target, weapon_range_ft, table)
             if range_err:
                 return {'error': range_err}
 
-        rules = rules or SessionRules(session_id=session_id, critical_hit_rule=state.settings.critical_hit_rule)
         resolver = AttackResolver(rules)
 
         # Snapshot for undo
@@ -798,6 +797,7 @@ class CombatEngine:
         attack_type: str = 'ranged',
         save_half: bool = True,
         table=None,
+        rules: SessionRules | None = None,
     ) -> dict:
         state = cls._active.get(session_id)
         if not state:
@@ -809,7 +809,8 @@ class CombatEngine:
             return {'error': 'No action remaining'}
 
         targets = [x for x in state.combatants if x.combatant_id in target_ids]
-        resolver = SpellResolver(SessionRules(session_id=session_id, critical_hit_rule=state.settings.critical_hit_rule))
+        rules = rules or SessionRules(session_id=session_id, critical_hit_rule=state.settings.critical_hit_rule)
+        resolver = SpellResolver(rules)
         result = resolver.resolve_spell(
             caster, spell_name, spell_level, targets,
             damage_formula=damage_formula, save_ability=save_ability,

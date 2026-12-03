@@ -10,10 +10,11 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from core_table.conditions import ActiveCondition, ConditionType
+from core_table.dice import DiceEngine, DiceRollResult
 from core_table.protocol import Message, MessageType
 from core_table.server import TableManager
 from core_table.session_rules import SessionRules
-from core_table.table import VirtualTable
+from core_table.table import CoverZone, VirtualTable
 from service.attack_resolver import AttackResult
 from service.combat_actions import available_combat_actions
 from service.combat_command_service import CombatCommandService
@@ -310,6 +311,104 @@ class TestCombatStateRequest:
 
 @pytest.mark.unit
 class TestCombatCommand:
+    @pytest.fixture
+    def action_scene(self, monkeypatch):
+        monkeypatch.setattr(CombatEngine, '_active', {})
+        table = VirtualTable('Combat policy', 1000, 1000)
+        table_id = str(table.table_id)
+        state = CombatEngine.start_combat('TST', table_id, [], combatants=[
+            {'entity_id': 'hero', 'hp': 20, 'max_hp': 20, 'controlled_by': ['1']},
+            {'entity_id': 'enemy', 'hp': 20, 'max_hp': 20, 'armor_class': 10},
+        ])
+        actor = next(item for item in state.combatants if item.entity_id == 'hero')
+        target = next(item for item in state.combatants if item.entity_id == 'enemy')
+        state.current_turn_index = state.active_combatants().index(actor)
+        actor.actor_actions = [
+            {'name': 'Sword', 'combat': {'kind': 'attack', 'effect': 'attack_roll',
+                'damage_formula': '6', 'damage_type': 'slashing', 'range_ft': 5}},
+            {'name': 'Bolt', 'combat': {'kind': 'spell', 'effect': 'attack_roll',
+                'damage_formula': '6', 'damage_type': 'force', 'range_ft': 5, 'spell_level': 0}},
+        ]
+        actions = {item.kind: item.action_id for item in available_combat_actions(actor)}
+        for sprite, x in [('hero', 100), ('enemy', 150)]:
+            table.add_entity({'sprite_id': sprite, 'position': [x, 100], 'layer': 'tokens'})
+        proto = _ProtoStub(client_info={
+            'c1': {'user_id': 1, 'role': 'player'}, 'dm': {'user_id': 2, 'role': 'owner'},
+        })
+        proto.table_manager.tables_id[table_id] = table
+        monkeypatch.setattr(DiceEngine, 'roll', staticmethod(lambda formula: DiceRollResult(
+            total=15 if 'd20' in formula else 6, rolls=[], modifier=0, formula=formula,
+        )))
+        return SimpleNamespace(proto=proto, actor=actor, target=target, table=table, commands={
+            'attack': {'type': 'attack', 'actor_id': actor.combatant_id,
+                       'target_id': target.combatant_id, 'action_id': actions['attack']},
+            'cast_spell': {'type': 'cast_spell', 'actor_id': actor.combatant_id,
+                           'target_ids': [target.combatant_id], 'action_id': actions['spell']},
+        })
+
+    @pytest.mark.parametrize('kind', ['attack', 'cast_spell'])
+    async def test_range_setting_only_disables_the_distance_check(self, action_scene, kind):
+        s = action_scene
+        s.table.find_entity_by_sprite_id('enemy').position = (400, 100)
+        command = s.commands[kind]
+
+        async def dispatch(sequence_id):
+            return await s.proto.handle_combat_command(Message(MessageType.COMBAT_COMMAND, {
+                'sequence_id': sequence_id, 'commands': [command],
+            }), 'c1')
+
+        denied = await dispatch(30)
+        assert denied.type == MessageType.ACTION_REJECTED
+        assert 'range' in denied.data['reason']
+
+        s.proto._rules_cache['TST'][0].enforce_range = False
+        s.table.walls['wall'] = SimpleNamespace(blocks_sight=True, is_door=False,
+                                                x1=200, y1=0, x2=200, y2=200)
+        blocked = await dispatch(31)
+        assert blocked.type == MessageType.ACTION_REJECTED
+        assert 'line of sight' in blocked.data['reason']
+
+        s.table.walls.clear()
+        allowed = await dispatch(32)
+        assert allowed.type == MessageType.ACTION_RESULT, allowed.data.get('reason')
+        state = CombatEngine.get_state('TST')
+        assert state is not None
+        assert next(actor for actor in state.combatants if actor.entity_id == 'enemy').hp == 14
+
+    @pytest.mark.parametrize('kind', ['attack', 'cast_spell'])
+    @pytest.mark.parametrize('enforce_cover', [True, False])
+    async def test_cover_setting_applies_to_attack_rolls_and_dm_preview(self, action_scene, kind, enforce_cover):
+        s = action_scene
+        s.table.cover_zones = [CoverZone(zone_id='cover', shape_type='rect',
+                                         coords=[120, 90, 10, 20], cover_tier='full')]
+        s.proto._rules_cache['TST'][0].enforce_cover = enforce_cover
+        preview = await s.proto.handle_attack_preview(Message(MessageType.ATTACK_PREVIEW, {
+            'table_id': str(s.table.table_id), 'attacker_id': s.actor.combatant_id, 'target_id': s.target.combatant_id,
+        }), 'dm')
+        assert preview.type == MessageType.ATTACK_PREVIEW_RESULT
+        assert preview.data['cover'] == ('full' if enforce_cover else 'none')
+        assert preview.data['hit'] is not enforce_cover
+
+        response = await s.proto.handle_combat_command(Message(MessageType.COMBAT_COMMAND, {
+            'sequence_id': 33, 'commands': [s.commands[kind]],
+        }), 'c1')
+        assert response.type == MessageType.ACTION_RESULT, response.data.get('reason')
+        assert s.target.hp == (20 if enforce_cover else 14)
+
+    async def test_opportunity_attack_still_requires_melee_reach_with_range_disabled(self, action_scene):
+        s = action_scene
+        s.table.find_entity_by_sprite_id('enemy').position = (400, 100)
+        s.proto._rules_cache['TST'][0].enforce_range = False
+        command = {**s.commands['attack'], 'type': 'resolve_opportunity_attack'}
+
+        response = await s.proto.handle_combat_command(Message(MessageType.COMBAT_COMMAND, {
+            'sequence_id': 34, 'commands': [command],
+        }), 'dm')
+
+        assert response.type == MessageType.ACTION_REJECTED
+        assert 'range' in response.data['reason']
+        assert s.actor.has_reaction
+
     async def test_invalid_payload_returns_rejected(self):
         proto = _ProtoStub(role="player")
 

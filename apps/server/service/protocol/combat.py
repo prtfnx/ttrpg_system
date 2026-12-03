@@ -476,11 +476,13 @@ class _CombatMixin(_ProtocolBase):
         else:
             command_types = {command.type for command in envelope.commands}
             dm = is_dm(context.role)
-            if (dm and CombatCommandType.START_COMBAT in command_types
+            if (command_types & {CombatCommandType.ATTACK, CombatCommandType.CAST_SPELL,
+                                 CombatCommandType.RESOLVE_OPPORTUNITY_ATTACK}
+                    or dm and CombatCommandType.START_COMBAT in command_types
                     or not dm and CombatCommandType.END_TURN in command_types):
                 rules = await self._combat_session_rules(context.session_code)
                 context = replace(context, allow_player_end_turn=rules.allow_player_end_turn,
-                                  death_saves_enabled=rules.death_saves_enabled)
+                                  death_saves_enabled=rules.death_saves_enabled, session_rules=rules)
         return await service.apply_async(envelope, context)
 
     def _combat_command_context(self, msg, client_id, draft=None, role_override=None, user_override=None):
@@ -729,13 +731,13 @@ class _CombatMixin(_ProtocolBase):
             return Message(MessageType.ERROR, {'error': 'Combatant not found'})
         table_id = str(d.get('table_id', ''))
         table = self._get_table_by_id(table_id)
-        from core_table.session_rules import SessionRules
-        rules = SessionRules.defaults(session_code or 'default')
+        rules = replace(await self._combat_session_rules(session_code),
+                        critical_hit_rule=state.settings.critical_hit_rule)
         resolver = AttackResolver(rules)
         attack_type = d.get('attack_type', 'melee')
         # Look up real entity positions for accurate cover calculation
         cover = 'none'
-        if table:
+        if table and rules.enforce_cover:
             atk_sprite = table.sprite_to_entity.get(str(atk.entity_id))
             tgt_sprite = table.sprite_to_entity.get(str(tgt.entity_id))
             atk_ent = table.entities.get(atk_sprite) if atk_sprite else None

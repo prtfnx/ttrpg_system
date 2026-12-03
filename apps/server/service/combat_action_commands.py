@@ -1,6 +1,7 @@
 """Resolve action references and validate geometry before spending combat resources."""
 
 import math
+from dataclasses import replace
 
 from core_table.pathfinding import PathfindingSystem
 from core_table.session_rules import SessionRules
@@ -61,7 +62,7 @@ def _position(table, actor) -> tuple[float, float]:
     return float(position[0]), float(position[1])
 
 
-def validate_targets(state, actor, targets, table, action, role):
+def validate_targets(state, actor, targets, table, action, role, *, enforce_range=True):
     if table is None:
         raise ActionCommandRejected('Encounter table is unavailable')
     if not 1 <= len(targets) <= action.max_targets:
@@ -84,7 +85,7 @@ def validate_targets(state, actor, targets, table, action, role):
         feet = math.hypot(end[0] - start[0], end[1] - start[1]) * distance / grid
         if unit == 'm':
             feet /= 0.3048
-        if feet > action.range_ft + 1e-6:
+        if enforce_range and feet > action.range_ft + 1e-6:
             raise ActionCommandRejected('Target is outside the action range')
         for wall in table.walls.values():
             if not wall.blocks_sight or wall.is_door and wall.door_state == 'open':
@@ -115,12 +116,15 @@ def apply_combat_action(service, command, context, state, actor_id):
         targets.append(service._get_combatant(state, target_id))
     if actor is None or not actor.can_take_action():
         return {'error': 'Combatant cannot act'}
+    rules = replace(context.session_rules or SessionRules.defaults(context.session_code),
+                    critical_hit_rule=state.settings.critical_hit_rule)
     try:
         if command.table_id is not None and command.table_id != state.table_id:
             raise ActionCommandRejected('Actions must use the encounter table')
         action = resolve_definition(command, actor, context.role)
         table = context.table_lookup(state.table_id)
-        validate_targets(state, actor, targets, table, action, context.role)
+        validate_targets(state, actor, targets, table, action, context.role,
+                         enforce_range=opportunity or rules.enforce_range is not False)
         if opportunity and action.attack_type != 'melee':
             raise ActionCommandRejected('Opportunity attacks require a melee attack')
     except ActionCommandRejected as exc:
@@ -132,21 +136,20 @@ def apply_combat_action(service, command, context, state, actor_id):
             save_ability=action.save_ability or '', save_dc=action.save_dc, damage_type=action.damage_type,
             requires_attack_roll=action.effect == 'attack_roll', attack_bonus=action.attack_bonus,
             is_concentration=action.is_concentration, effect=action.effect, save_half=action.save_half, table=table,
-            attack_type=action.attack_type,
+            attack_type=action.attack_type, rules=rules,
         )
     if not opportunity:
         return service._engine.execute_attack(
             context.session_code, attacker_id=actor_id, target_id=targets[0].combatant_id,
             attack_bonus=action.attack_bonus, damage_formula=action.damage_formula, damage_type=action.damage_type,
-            attack_type=action.attack_type, weapon_range_ft=action.range_ft, table=table,
+            attack_type=action.attack_type, weapon_range_ft=action.range_ft, table=table, rules=rules,
         )
     if not actor.has_reaction:
         return {'error': 'Reaction already used'}
     actor.has_reaction = False
     from service.attack_resolver import AttackResolver
 
-    resolver = AttackResolver(SessionRules(session_id=context.session_code,
-                                          critical_hit_rule=state.settings.critical_hit_rule))
+    resolver = AttackResolver(rules)
     result = resolver.resolve_attack(actor, targets[0], action.attack_bonus, action.damage_formula,
                                      action.damage_type, combat=state, table=table)
     payload = {'hit': result.hit, 'damage': result.damage_dealt, 'attacker': actor_id,

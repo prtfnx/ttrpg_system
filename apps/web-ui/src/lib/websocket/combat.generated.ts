@@ -122,6 +122,7 @@ export type AvailableCombatActionWire = {
   "save_half": boolean;
   "is_concentration": boolean;
   "max_targets": number;
+  "action_cost"?: "action" | "bonus_action";
   "action_id": string;
 };
 

@@ -3515,6 +3515,15 @@
           "title": "Max Targets",
           "type": "integer"
         },
+        "action_cost": {
+          "default": "action",
+          "enum": [
+            "action",
+            "bonus_action"
+          ],
+          "title": "Action Cost",
+          "type": "string"
+        },
         "action_id": {
           "type": "string",
           "minLength": 1,

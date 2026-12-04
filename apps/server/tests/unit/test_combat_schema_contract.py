@@ -34,8 +34,15 @@ def test_available_action_schema_matches_serialized_structured_mechanics():
     canonical = json.loads(SCHEMA.read_text(encoding="utf-8"))["$defs"]["availableCombatActionWire"]
     expected = CombatActionDefinition.model_json_schema()
     expected["properties"]["action_id"] = {"type": "string", "minLength": 1, "maxLength": 96}
-    expected["required"] = list(expected["properties"])
+    expected["required"] = [name for name in expected["properties"] if name != "action_cost"]
     assert canonical == expected
+
+
+def test_ordinary_action_references_survive_the_cost_extension():
+    action = CombatActionDefinition(name='Sword', kind='attack', effect='attack_roll',
+                                    damage_formula='1d6', damage_type='slashing', range_ft=5)
+    assert action.action_id == 'action_67855684d9e801c7fc0b687e'
+    assert action.model_copy(update={'action_cost': 'bonus_action'}).action_id != action.action_id
 
 
 @pytest.mark.parametrize("role", ["owner", "co_dm", "player", "trusted_player", "spectator"])

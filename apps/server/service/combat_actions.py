@@ -32,6 +32,7 @@ class CombatActionDefinition(BaseModel):
     save_half: bool = False
     is_concentration: bool = False
     max_targets: int = Field(default=1, ge=1, le=20)
+    action_cost: Literal['action', 'bonus_action'] = 'action'
 
     @field_validator('damage_formula')
     @classmethod
@@ -63,7 +64,9 @@ class CombatActionDefinition(BaseModel):
     def action_id(self) -> str:
         # Include resolved actor spell statistics; a reference cannot silently
         # change mechanics when its source changes.
-        return 'action_' + sha256(self.model_dump_json().encode()).hexdigest()[:24]
+        # Preserve the identity of saved plans for ordinary actions.
+        excluded = {'action_cost'} if self.action_cost == 'action' else None
+        return 'action_' + sha256(self.model_dump_json(exclude=excluded).encode()).hexdigest()[:24]
 
     def to_public(self) -> dict:
         return {'action_id': self.action_id, **self.model_dump(mode='json')}
@@ -79,7 +82,8 @@ def available_combat_actions(actor: Combatant) -> list[CombatActionDefinition]:
             # Descriptive compendium text is not executable rules metadata.
             continue
         try:
-            action = CombatActionDefinition.model_validate({**structured, 'name': raw.get('name')})
+            action = CombatActionDefinition.model_validate({**structured, 'name': raw.get('name'),
+                                                            'action_cost': raw.get('action_cost', 'action')})
             if action.kind == 'spell':
                 # The encounter's actor, never client input, owns spell bonuses.
                 resolved = action.model_dump()

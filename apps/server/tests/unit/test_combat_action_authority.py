@@ -5,6 +5,8 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 import pytest
+from core_table.combat import Combatant
+from core_table.conditions import ActiveCondition, ConditionType
 from core_table.dice import DiceEngine, DiceRollResult
 from core_table.table import VirtualTable
 from service.combat_actions import available_combat_actions
@@ -153,7 +155,29 @@ def test_action_reference_cannot_be_reused_after_source_mechanics_change(scenari
     assert not execute(scenario).accepted
 
 
-def test_ranged_spell_uses_encounter_geometry_for_adjacent_attack_disadvantage(scenario, monkeypatch):
+@pytest.mark.parametrize('case,expected', [
+    ('feet', True), ('meters', True), ('wide_cells', False), ('small_cells', True), ('ally', False),
+    ('incapacitated', False), ('blinded', False), ('blocked', False), ('invisible_attacker', False),
+])
+def test_ranged_spell_requires_a_visible_hostile_within_five_feet(scenario, monkeypatch, case, expected):
+    table = scenario.table
+    table.find_entity_by_sprite_id('enemy').position = (220, 100)
+    threat = Combatant('nearby', 'nearby-sprite', is_npc=case != 'ally', hp=20, max_hp=20)
+    scenario.state.combatants.append(threat)
+    table.add_entity({'sprite_id': threat.entity_id, 'position': [100, 150], 'layer': 'tokens'})
+    if case == 'meters':
+        table.distance_unit, table.cell_distance = 'm', 1.524
+    elif case == 'wide_cells':
+        table.cell_distance = 10
+    elif case == 'small_cells':
+        table.cell_distance = 2.5
+        table.find_entity_by_sprite_id(threat.entity_id).position = (100, 190)
+    elif case in ('incapacitated', 'blinded'):
+        threat.conditions = [ActiveCondition('status', ConditionType(case), 'dm', 'permanent')]
+    elif case == 'blocked':
+        table.walls['wall'] = SimpleNamespace(blocks_sight=True, is_door=False, x1=80, y1=125, x2=120, y2=125)
+    elif case == 'invisible_attacker':
+        scenario.hero.conditions = [ActiveCondition('status', ConditionType.INVISIBLE, 'dm', 'permanent')]
     source = scenario.hero.actor_actions[1]['combat']
     source.update(effect='attack_roll', attack_type='ranged')
     reference = available_combat_actions(scenario.hero)[1].action_id
@@ -161,7 +185,7 @@ def test_ranged_spell_uses_encounter_geometry_for_adjacent_attack_disadvantage(s
     monkeypatch.setattr(DiceEngine, 'roll_with_disadvantage', disadvantage)
     result = execute(scenario, 'cast_spell', action_id=reference)
     assert result.accepted, result.reason
-    disadvantage.assert_called_once()
+    assert disadvantage.call_count == int(expected)
 
 
 def test_explicit_manual_damage_requires_a_dm(scenario):

@@ -10,6 +10,7 @@ from dataclasses import replace
 
 from service.combat_action_commands import ActionCommandRejected, apply_combat_action, validate_targets
 from service.combat_actions import available_combat_actions
+from service.combat_geometry import feet_per_pixel
 from utils.blocking import run_blocking
 from utils.roles import can_interact, is_dm
 
@@ -59,10 +60,7 @@ def eligible_triggers(state, table, mover, path):
         return []
     if table is None:
         raise ValueError("Reaction geometry requires the encounter table")
-    grid, distance = float(table.grid_cell_px), float(table.cell_distance)
-    factor = distance / grid / (0.3048 if table.distance_unit == "m" else 1)
-    if not math.isfinite(factor) or factor <= 0:
-        raise ValueError("Invalid table units for reactions")
+    factor = feet_per_pixel(table)
     triggers, checks = [], 0
     for actor in candidates:
         if mover.is_npc and mover.is_hidden and not actor.is_npc:
@@ -90,7 +88,7 @@ def eligible_triggers(state, table, mover, path):
                     if action.range_ft != reach:
                         continue
                     try:
-                        validate_targets(state, actor, [mover], scene, action, "owner")
+                        validate_targets(actor, [mover], scene, action, "owner")
                         allowed.append(action.action_id)
                     except ActionCommandRejected:
                         continue

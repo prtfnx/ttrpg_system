@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, Optional
 from core_table.combat import Combatant, CombatState
 from core_table.dice import DiceEngine, DiceRollResult
 from core_table.session_rules import SessionRules
+from service.combat_geometry import combat_token_position, feet_per_pixel, has_clear_sight
 
 if TYPE_CHECKING:
     from core_table.table import VirtualTable
@@ -63,7 +64,7 @@ class AttackResolver:
         # Dodge: target used Dodge action → attacker has disadvantage
         if target.is_dodging:
             disadvantage = True
-        if attack_type == 'ranged' and combat is not None and table is not None:
+        if attack_type == 'ranged' and combat is not None and table is not None and 'invisible' not in conds:
             if self._has_adjacent_hostile(attacker, combat, table):
                 disadvantage = True
 
@@ -147,27 +148,20 @@ class AttackResolver:
 
     @staticmethod
     def _has_adjacent_hostile(attacker: Combatant, combat: CombatState, table: 'VirtualTable') -> bool:
-        """Return True if any active hostile is within 5ft (1 cell) of attacker."""
-        grid = getattr(table, 'grid_cell_px', 50.0)
-        reach = grid * 1.5  # diagonal adjacency threshold
-        a_sprite = table.sprite_to_entity.get(str(getattr(attacker, 'entity_id', '')))
-        if a_sprite is None:
+        """Find an active enemy with a clear sightline within five feet."""
+        try:
+            scale = feet_per_pixel(table)
+        except ValueError:
             return False
-        ae = table.entities.get(a_sprite)
-        if ae is None:
+        origin = combat_token_position(table, attacker.entity_id)
+        if origin is None:
             return False
-        ax, ay = float(ae.position[0]), float(ae.position[1])
         for c in combat.combatants:
-            if c.entity_id == attacker.entity_id or c.is_defeated:
+            if c.is_npc == attacker.is_npc or c.entity_id == attacker.entity_id or not c.can_take_action():
                 continue
-            s = table.sprite_to_entity.get(str(c.entity_id))
-            if s is None:
-                continue
-            ent = table.entities.get(s)
-            if ent is None:
-                continue
-            dist = math.hypot(float(ent.position[0]) - ax, float(ent.position[1]) - ay)
-            if dist <= reach:
+            position = combat_token_position(table, c.entity_id)
+            if (position is not None and math.dist(position, origin) * scale <= 5 + 1e-6
+                    and 'blinded' not in c.condition_types() and has_clear_sight(table, position, origin, c.entity_id)):
                 return True
         return False
 

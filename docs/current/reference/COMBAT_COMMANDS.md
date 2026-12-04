@@ -439,6 +439,16 @@ boundaries, including transformed rectangles, ellipses, closed polygons and
 world-space lines. Player vision receives these boundaries separately from
 editable sprite metadata.
 
+A ranged attack roll has disadvantage when a hostile within five feet can act
+and has a clear sightline to the attacker. Distance uses the encounter table's
+feet or metre scale. Hostility follows the NPC-versus-party split. Invisible
+attackers bypass this check, and blinded combatants cannot impose it.
+
+A prone attacker rolls with disadvantage. A prone target grants melee
+advantage and imposes ranged disadvantage. Automatic critical hits against
+paralyzed or unconscious targets require a melee hit. A selected natural 1
+always misses, including when rolling with advantage.
+
 References are re-resolved against the current saved encounter actor. A stale or
 foreign reference is rejected. Supplying any mechanical field alongside a
 reference is rejected, even if the value matches the definition. Clients send

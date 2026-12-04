@@ -4,10 +4,10 @@ import math
 from dataclasses import replace
 
 from core_table.combat import ActionCost
-from core_table.pathfinding import PathfindingSystem
 from core_table.session_rules import SessionRules
 from pydantic import ValidationError
 from service.combat_actions import CombatActionDefinition, find_combat_action
+from service.combat_geometry import combat_token_position, feet_per_pixel, has_clear_sight
 from utils.roles import is_dm
 
 MECHANICAL_FIELDS = frozenset({
@@ -52,49 +52,29 @@ def resolve_definition(command, actor, role):
         raise ActionCommandRejected('Manual action mechanics are invalid') from exc
 
 
-def _position(table, actor) -> tuple[float, float]:
-    finder = getattr(table, 'find_entity_by_sprite_id', None)
-    entity = finder(actor.entity_id) if callable(finder) else None
-    position = getattr(entity, 'position', None)
-    if (not isinstance(position, (list, tuple)) or len(position) < 2
-            or any(isinstance(value, bool) or not isinstance(value, (int, float))
-                   or not math.isfinite(value) for value in position[:2])):
-        raise ActionCommandRejected('Combat token geometry is unavailable')
-    return float(position[0]), float(position[1])
-
-
-def validate_targets(state, actor, targets, table, action, role, *, enforce_range=True):
+def validate_targets(actor, targets, table, action, role, *, enforce_range=True):
     if table is None:
         raise ActionCommandRejected('Encounter table is unavailable')
     if not 1 <= len(targets) <= action.max_targets:
         raise ActionCommandRejected('Action target count is invalid')
     if len({target.combatant_id for target in targets}) != len(targets):
         raise ActionCommandRejected('Action targets must be distinct')
-    grid, distance = getattr(table, 'grid_cell_px', None), getattr(table, 'cell_distance', None)
-    if (isinstance(grid, bool) or not isinstance(grid, (int, float)) or not math.isfinite(grid) or grid <= 0
-            or isinstance(distance, bool) or not isinstance(distance, (int, float))
-            or not math.isfinite(distance) or distance <= 0):
-        raise ActionCommandRejected('Encounter table units are unavailable')
-    unit = getattr(table, 'distance_unit', None)
-    if unit not in {'ft', 'm'}:
-        raise ActionCommandRejected('Encounter table units are unavailable')
-    start = _position(table, actor)
+    try:
+        scale = feet_per_pixel(table)
+    except ValueError as exc:
+        raise ActionCommandRejected(str(exc)) from exc
+    start = combat_token_position(table, actor.entity_id)
+    if start is None:
+        raise ActionCommandRejected('Combat token geometry is unavailable')
     for target in targets:
         if target.is_defeated or target.is_hidden and not is_dm(role):
             raise ActionCommandRejected('Target is unavailable')
-        end = _position(table, target)
-        feet = math.hypot(end[0] - start[0], end[1] - start[1]) * distance / grid
-        if unit == 'm':
-            feet /= 0.3048
-        if enforce_range and feet > action.range_ft + 1e-6:
+        end = combat_token_position(table, target.entity_id)
+        if end is None:
+            raise ActionCommandRejected('Combat token geometry is unavailable')
+        if enforce_range and math.dist(start, end) * scale > action.range_ft + 1e-6:
             raise ActionCommandRejected('Target is outside the action range')
-        for wall in table.walls.values():
-            if not wall.blocks_sight or wall.is_door and wall.door_state == 'open':
-                continue
-            if PathfindingSystem.line_segments_intersect(*start, *end, wall.x1, wall.y1, wall.x2, wall.y2):
-                raise ActionCommandRejected('Action line of sight is blocked')
-        obstacles = [entity for entity in table.entities.values() if entity.layer == 'obstacles']
-        if PathfindingSystem.is_path_blocked_by_obstacles(start, end, obstacles, actor.entity_id):
+        if not has_clear_sight(table, start, end, actor.entity_id):
             raise ActionCommandRejected('Action line of sight is blocked')
 
 
@@ -124,7 +104,7 @@ def apply_combat_action(service, command, context, state, actor_id):
             raise ActionCommandRejected('Actions must use the encounter table')
         action = resolve_definition(command, actor, context.role)
         table = context.table_lookup(state.table_id)
-        validate_targets(state, actor, targets, table, action, context.role,
+        validate_targets(actor, targets, table, action, context.role,
                          enforce_range=opportunity or rules.enforce_range is not False)
         if opportunity and (action.attack_type != 'melee' or action.action_cost != 'action'):
             raise ActionCommandRejected('Opportunity attacks require a melee attack that uses an action')

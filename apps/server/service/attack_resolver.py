@@ -22,6 +22,8 @@ class AttackResult:
     damage_roll: Optional[DiceRollResult] = None
     damage_dealt: int = 0
     reason: str = ""
+    cover: str = 'none'
+    effective_ac: int | None = None
 
 
 @dataclass
@@ -68,23 +70,17 @@ class AttackResolver:
             if self._has_adjacent_hostile(attacker, combat, table):
                 disadvantage = True
 
-        # Cover AC bonus (applies to target's effective AC)
-        cover_ac = 0
-        if table is not None and getattr(self.rules, 'enforce_cover', True):
-            attacker_sprite = table.sprite_to_entity.get(str(getattr(attacker, 'entity_id', '')))
-            target_sprite = table.sprite_to_entity.get(str(getattr(target, 'entity_id', '')))
-            if attacker_sprite is not None and target_sprite is not None:
-                ae = table.entities.get(attacker_sprite)
-                te = table.entities.get(target_sprite)
-                if ae and te:
-                    a_pos = (float(ae.position[0]), float(ae.position[1]))
-                    t_pos = (float(te.position[0]), float(te.position[1]))
-                    cover = AttackResolver.resolve_cover(a_pos, t_pos, table)
-                    cover_ac = {'half': 2, 'three_quarters': 5, 'full': 999}.get(cover, 0)
-                    if cover_ac == 999:
-                        return AttackResult(hit=False, reason="Target has full cover")
-
-        effective_ac = target.armor_class + cover_ac
+        cover = 'none'
+        if table is not None and self.rules.enforce_cover is not False:
+            start = combat_token_position(table, attacker.entity_id)
+            end = combat_token_position(table, target.entity_id)
+            if start is not None and end is not None:
+                cover = self.resolve_cover(start, end, table)
+        effective_ac = target.armor_class + {'half': 2, 'three_quarters': 5}.get(cover, 0)
+        result = AttackResult(hit=False, cover=cover, effective_ac=effective_ac)
+        if cover == 'full':
+            result.reason = 'Target has full cover'
+            return result
 
         # Roll attack
         formula = f'1d20+{attack_bonus}' if attack_bonus >= 0 else f'1d20{attack_bonus}'
@@ -95,12 +91,16 @@ class AttackResolver:
         else:
             roll = DiceEngine.roll(formula)
 
+        result.attack_roll = roll
         if roll.is_fumble:
-            return AttackResult(hit=False, is_fumble=True, attack_roll=roll, reason="Natural 1")
+            result.is_fumble = True
+            result.reason = 'Natural 1'
+            return result
 
         hit = roll.is_critical or (roll.total >= effective_ac)
         if not hit:
-            return AttackResult(hit=False, attack_roll=roll, reason=f"Miss ({roll.total} vs AC {effective_ac})")
+            result.reason = f'Miss ({roll.total} vs AC {effective_ac})'
+            return result
 
         is_crit = roll.is_critical or (
             attack_type == 'melee' and not target_conds.isdisjoint(MELEE_CRITICAL_CONDITIONS)
@@ -109,10 +109,11 @@ class AttackResolver:
         if is_crit:
             dmg_roll = DiceEngine.apply_critical(dmg_roll, self.rules.critical_hit_rule, is_critical=True)
 
-        return AttackResult(
-            hit=True, is_critical=is_crit, attack_roll=roll,
-            damage_roll=dmg_roll, damage_dealt=max(0, dmg_roll.total),
-        )
+        result.hit = True
+        result.is_critical = is_crit
+        result.damage_roll = dmg_roll
+        result.damage_dealt = max(0, dmg_roll.total)
+        return result
 
     def resolve_saving_throw(
         self, combatant: Combatant, ability: str, dc: int,

@@ -7,7 +7,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), '../..'))
 from unittest.mock import MagicMock
 
 from core_table.session_rules import SessionRules
-from core_table.table import CoverZone
+from core_table.table import CoverZone, VirtualTable
 from service.attack_resolver import AttackResolver
 
 
@@ -90,16 +90,13 @@ def test_full_cover_blocks_attack():
     target = Combatant(combatant_id='t', entity_id='et', name='T', hp=20, max_hp=20, armor_class=10, movement_speed=30, movement_remaining=30)
 
     zone = rect_zone(45, -10, 10, 20, tier='full')
-    table = MagicMock()
+    table = VirtualTable('Cover', 500, 500)
     table.cover_zones = [zone]
-    table.sprite_to_entity = {'ea': 'ea', 'et': 'et'}
-
-    mock_ae = MagicMock()
-    mock_ae.position = [0, 0]
-    mock_te = MagicMock()
-    mock_te.position = [100, 0]
-    table.entities = {'ea': mock_ae, 'et': mock_te}
+    table.add_entity({'sprite_id': attacker.entity_id, 'position': [0, 0], 'layer': 'tokens'})
+    table.add_entity({'sprite_id': target.entity_id, 'position': [100, 0], 'layer': 'tokens'})
 
     result = resolver.resolve_attack(attacker, target, 10, '1d6', table=table)
     assert not result.hit
     assert result.reason == 'Target has full cover'
+    assert result.cover == 'full'
+    assert result.attack_roll is None

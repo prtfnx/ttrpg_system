@@ -395,6 +395,59 @@ class TestCombatCommand:
         assert response.type == MessageType.ACTION_RESULT, response.data.get('reason')
         assert s.target.hp == (20 if enforce_cover else 14)
 
+    async def test_attack_preview_defaults_to_the_encounter_table_and_leaves_resources_intact(self, action_scene):
+        s = action_scene
+        s.table.cover_zones = [CoverZone(zone_id='cover', shape_type='rect',
+                                         coords=[120, 90, 10, 20], cover_tier='three_quarters')]
+        request = Message(MessageType.ATTACK_PREVIEW, {
+            'attacker_id': s.actor.combatant_id, 'target_id': s.target.combatant_id,
+        })
+
+        preview = await s.proto.handle_attack_preview(request, 'dm')
+
+        assert preview.type == MessageType.ATTACK_PREVIEW_RESULT
+        assert Message.from_dict(preview.to_dict())
+        assert preview.data == {
+            'cover': 'three_quarters', 'effective_ac': 15, 'hit': True, 'is_critical': False,
+            'attack_roll': 15, 'damage_dealt': 6, 'reason': '',
+        }
+        assert s.target.hp == 20 and s.actor.actions_remaining == 1
+
+    @pytest.mark.parametrize('patch_fields,expected', [
+        ({'table_id': 'other-table'}, 'encounter table'),
+        ({'attack_bonus': 101}, 'input'),
+        ({'attack_bonus': '2'}, 'input'),
+        ({'damage_formula': '1000000d8'}, 'input'),
+        ({'attack_type': 'invented'}, 'input'),
+        ({'extra': True}, 'input'),
+    ])
+    async def test_attack_preview_rejects_invalid_input_before_rolling(self, action_scene, patch_fields, expected):
+        s = action_scene
+        request = Message(MessageType.ATTACK_PREVIEW, {
+            'attacker_id': s.actor.combatant_id, 'target_id': s.target.combatant_id, **patch_fields,
+        })
+        with patch.object(DiceEngine, 'roll') as roll:
+            response = await s.proto.handle_attack_preview(request, 'dm')
+            roll.assert_not_called()
+
+        assert response.type == MessageType.ERROR and expected in response.data['error']
+
+    @pytest.mark.parametrize('geometry,expected', [('wall', 'line of sight'), ('missing', 'token geometry')])
+    async def test_attack_preview_requires_clear_token_geometry(self, action_scene, geometry, expected):
+        s = action_scene
+        if geometry == 'wall':
+            s.table.walls['wall'] = SimpleNamespace(blocks_sight=True, is_door=False,
+                                                    x1=125, y1=80, x2=125, y2=120)
+        else:
+            s.table.entities.clear()
+        request = Message(MessageType.ATTACK_PREVIEW, {
+            'attacker_id': s.actor.combatant_id, 'target_id': s.target.combatant_id,
+        })
+        with patch.object(DiceEngine, 'roll') as roll:
+            response = await s.proto.handle_attack_preview(request, 'dm')
+            roll.assert_not_called()
+        assert response.type == MessageType.ERROR and expected in response.data['error']
+
     async def test_opportunity_attack_still_requires_melee_reach_with_range_disabled(self, action_scene):
         s = action_scene
         s.table.find_entity_by_sprite_id('enemy').position = (400, 100)

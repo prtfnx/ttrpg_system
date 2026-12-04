@@ -362,6 +362,13 @@ views, suggestions, or prompts rather than accepted combat writes:
 - `action_result`
 - `action_rejected`
 
+DMs can send `attack_preview` with an `attacker_id`, `target_id`, and optional
+`table_id`. The table defaults to the encounter table. Tokens must have valid
+positions and a clear sightline. Optional attack bonus, damage formula, damage
+type, and attack type describe the simulated roll. The response uses the same
+cover and effective AC as the resolver and reports any rolled damage. Preview
+rolls leave combat resources and health intact.
+
 ## Change checklist
 
 1. Add or update `CombatCommandType`, `CombatCommand`, or override enums.

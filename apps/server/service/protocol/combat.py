@@ -4,15 +4,18 @@ import json
 import secrets
 import time
 from dataclasses import replace
-from typing import Any
+from typing import Any, Literal
 
+from core_table.dice import MAX_FORMULA_LENGTH, validate_dice_formula
 from core_table.protocol import Message, MessageType
 from core_table.session_rules import SessionRules
 from core_table.table import VirtualTable
 from database.crud import get_game_mode, get_session_rules_json
 from database.database import SessionLocal
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
+from service.combat_actions import DamageType
 from service.combat_command_service import CombatCommandContext, CombatCommandService, CombatCommandType
+from service.combat_geometry import combat_token_position, feet_per_pixel, has_clear_sight
 from service.combat_movement import CombatMovementDraft
 from service.combat_persistence_service import CombatCommitOutcomeUnknown, CombatPersistenceService
 from service.combat_state_presenter import CombatStatePresenter
@@ -32,6 +35,24 @@ class CombatReceiptProbe(BaseModel):
     model_config = ConfigDict(extra='forbid', strict=True)
     combat_id: str = Field(min_length=1, max_length=96)
     sequence_id: int = Field(ge=0, le=9_007_199_254_740_991)
+
+
+class AttackPreviewRequest(BaseModel):
+    model_config = ConfigDict(extra='forbid', strict=True)
+
+    attacker_id: str = Field(min_length=1, max_length=96)
+    target_id: str = Field(min_length=1, max_length=96)
+    table_id: str | None = Field(default=None, min_length=1, max_length=96)
+    attack_bonus: int = Field(default=0, ge=-100, le=100)
+    damage_formula: str = Field(default='1d6', min_length=1, max_length=MAX_FORMULA_LENGTH)
+    damage_type: DamageType = 'bludgeoning'
+    attack_type: Literal['melee', 'ranged'] = 'melee'
+
+    @field_validator('damage_formula')
+    @classmethod
+    def valid_dice(cls, formula: str) -> str:
+        validate_dice_formula(formula)
+        return formula
 
 
 class _CombatMixin(_ProtocolBase):
@@ -718,47 +739,46 @@ class _CombatMixin(_ProtocolBase):
             return Message(MessageType.ERROR, {'error': 'DMs only'})
         from service.attack_resolver import AttackResolver
         from service.combat_engine import CombatEngine
-        d = msg.data or {}
+        try:
+            request = AttackPreviewRequest.model_validate(msg.data)
+        except ValidationError:
+            return Message(MessageType.ERROR, {'error': 'Invalid attack preview input'})
         session_code = self._get_session_code()
         state = CombatEngine.get_state(session_code)
         if not state:
             return Message(MessageType.ERROR, {'error': 'No active combat'})
-        attacker_id = d.get('attacker_id', '')
-        target_id = d.get('target_id', '')
-        atk = next((c for c in state.combatants if c.combatant_id == attacker_id), None)
-        tgt = next((c for c in state.combatants if c.combatant_id == target_id), None)
+        atk = next((c for c in state.combatants if c.combatant_id == request.attacker_id), None)
+        tgt = next((c for c in state.combatants if c.combatant_id == request.target_id), None)
         if not atk or not tgt:
             return Message(MessageType.ERROR, {'error': 'Combatant not found'})
-        table_id = str(d.get('table_id', ''))
-        table = self._get_table_by_id(table_id)
+        if request.table_id is not None and request.table_id != state.table_id:
+            return Message(MessageType.ERROR, {'error': 'Attack previews must use the encounter table'})
+        table = self._get_table_by_id(state.table_id)
+        if not isinstance(table, VirtualTable):
+            return Message(MessageType.ERROR, {'error': 'Encounter table is unavailable'})
+        try:
+            feet_per_pixel(table)
+        except ValueError as exc:
+            return Message(MessageType.ERROR, {'error': str(exc)})
+        start = combat_token_position(table, atk.entity_id)
+        end = combat_token_position(table, tgt.entity_id)
+        if start is None or end is None:
+            return Message(MessageType.ERROR, {'error': 'Combat token geometry is unavailable'})
+        if not has_clear_sight(table, start, end, atk.entity_id):
+            return Message(MessageType.ERROR, {'error': 'Action line of sight is blocked'})
         rules = replace(await self._combat_session_rules(session_code),
                         critical_hit_rule=state.settings.critical_hit_rule)
         resolver = AttackResolver(rules)
-        attack_type = d.get('attack_type', 'melee')
-        # Look up real entity positions for accurate cover calculation
-        cover = 'none'
-        if table and rules.enforce_cover:
-            atk_sprite = table.sprite_to_entity.get(str(atk.entity_id))
-            tgt_sprite = table.sprite_to_entity.get(str(tgt.entity_id))
-            atk_ent = table.entities.get(atk_sprite) if atk_sprite else None
-            tgt_ent = table.entities.get(tgt_sprite) if tgt_sprite else None
-            if atk_ent and tgt_ent:
-                atk_pos = (float(atk_ent.position[0]), float(atk_ent.position[1]))
-                tgt_pos = (float(tgt_ent.position[0]), float(tgt_ent.position[1]))
-                cover = AttackResolver.resolve_cover(atk_pos, tgt_pos, table)
-        # Resolve with attack_bonus=0 just for preview info
-        attack_bonus = int(d.get('attack_bonus', 0))
         result = resolver.resolve_attack(
-            atk, tgt, attack_bonus=attack_bonus,
-            damage_formula=d.get('damage_formula', '1d6'),
-            damage_type=d.get('damage_type', 'bludgeoning'),
-            attack_type=attack_type, table=table, combat=state,
+            atk, tgt, attack_bonus=request.attack_bonus,
+            damage_formula=request.damage_formula, damage_type=request.damage_type,
+            attack_type=request.attack_type, table=table, combat=state,
         )
         return Message(MessageType.ATTACK_PREVIEW_RESULT, {
             'hit': result.hit, 'is_critical': result.is_critical,
             'attack_roll': result.attack_roll.total if result.attack_roll else None,
             'damage_dealt': result.damage_dealt, 'reason': result.reason,
-            'cover': cover,
-            'effective_ac': tgt.armor_class + {'half': 2, 'three_quarters': 5}.get(cover, 0),
+            'cover': result.cover,
+            'effective_ac': result.effective_ac,
         })
 

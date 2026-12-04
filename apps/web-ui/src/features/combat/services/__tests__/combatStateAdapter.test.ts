@@ -26,6 +26,18 @@ describe('combat wire adaptation', () => {
     expect(decodeCombatState(null)).toBeNull();
   });
 
+  it('prefers resource counts and falls back to flags on older combat snapshots', () => {
+    const actor = publicState.combatants[0];
+    const view = decodeCombatState({ ...publicState, combatants: [
+      { ...actor, has_action: true, actions_remaining: 0, bonus_actions_remaining: 2, reactions_remaining: 3 },
+      { ...actor, combatant_id: 'older', has_action: true, has_reaction: false },
+    ] });
+    expect(view?.combatants[0]).toMatchObject({ actions_remaining: 0, bonus_actions_remaining: 2,
+      reactions_remaining: 3, has_action: false, has_bonus_action: true, has_reaction: true });
+    expect(view?.combatants[1]).toMatchObject({ actions_remaining: 1, bonus_actions_remaining: 0,
+      reactions_remaining: 0, has_action: true, has_bonus_action: false, has_reaction: false });
+  });
+
   it.each([{ ...publicState, round_number: true }, { ...publicState, table_id: '' },
     { ...publicState, combatants: [{ combatant_id: 'actor', entity_id: 'sprite', hp: 'invalid' }] },
     { ...publicState, pending_movement: { movement_id: 'move', expires_at: 1, command: {} } },

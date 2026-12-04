@@ -1,10 +1,12 @@
 """Rejected lifecycle transitions must not survive a database reconstruction."""
 import copy
 import json
+from dataclasses import replace
 from unittest.mock import patch
 
 import pytest
 from core_table.dice import DiceRollResult
+from core_table.session_rules import SessionRules
 from database.models import CombatActionJournal, CombatEncounter
 from service.combat_command_service import CombatCommandContext, CombatCommandService
 from service.combat_engine import CombatEngine
@@ -89,6 +91,45 @@ async def test_rejected_end_or_round_preserves_committed_combat(lifecycle, monke
         row = db.query(CombatEncounter).one()
         assert row.ended_at is None and row.phase == "active"
         assert db.query(CombatActionJournal).count() == (2 if transition == "end_turn" else 1)
+
+
+async def test_turn_budgets_survive_restore_receipt_replay_and_batch_rejection(lifecycle):
+    _, code, context, _, service, command, _ = lifecycle
+    context = replace(context, session_rules=SessionRules(session_id=code,
+        actions_per_turn=2, bonus_actions_per_turn=0, reactions_per_turn=3))
+    start = command(1, 'start_combat', table_id='table', combatants=[
+        {'entity_id': 'hero', 'hp': 20, 'max_hp': 20},
+    ])
+    assert (await service.apply_async(start, context)).accepted
+    state = CombatEngine.get_state(code)
+    assert state is not None
+    actor_id = state.combatants[0].combatant_id
+    dodge = command(2, 'dodge', actor_id=actor_id)
+    assert (await service.apply_async(dodge, context)).accepted
+
+    CombatEngine._active.pop(code)
+    restored = CombatEngine.restore(code)
+    assert restored is not None
+    actor = restored.combatants[0]
+    assert (actor.actions_remaining, actor.bonus_actions_remaining, actor.reactions_remaining) == (1, 0, 3)
+    assert restored.settings.actions_per_turn == 2
+    duplicate = await service.apply_async(dodge, context)
+    assert duplicate.accepted and duplicate.duplicate
+    assert actor.actions_remaining == 1
+
+    over_budget = service.parse_envelope({'sequence_id': 3, 'commands': [
+        {'type': 'dash', 'actor_id': actor_id}, {'type': 'dodge', 'actor_id': actor_id},
+    ]})
+    before = copy.deepcopy(restored.to_dict())
+    rejected = await service.apply_async(over_budget, context)
+    assert not rejected.accepted and rejected.reason == 'No action remaining'
+    state = CombatEngine.get_state(code)
+    assert state is not None and state.to_dict() == before
+
+    next_turn = command(4, 'end_turn', actor_id=actor_id)
+    edited_rules = replace(context, session_rules=SessionRules(session_id=code, actions_per_turn=0))
+    assert (await service.apply_async(next_turn, edited_rules)).accepted
+    assert state.combatants[0].actions_remaining == 2
 
 
 async def test_accepted_end_marks_snapshot_and_journal_in_one_commit(lifecycle):

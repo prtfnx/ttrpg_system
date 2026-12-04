@@ -1,6 +1,6 @@
 # Battle flow
 
-Last source audit: 2026-12-03
+Last source audit: 2026-12-04
 
 Battle flow is command-oriented now. React can help the user plan a turn, and
 Rust/WASM can draw previews, but the server is the only place that accepts
@@ -500,6 +500,23 @@ combat view for players and spectators as soon as the server settles the save.
 The refresh keeps the same encounter version and replaces the previous view.
 See [Combat command results](reference/COMBAT_COMMANDS.md#server-result-messages) for how the
 server applies visibility to combat data.
+
+## Turn limits and remaining resources
+
+Under **Turn limits for new encounters** in **Session Rules**, set the starting
+actions, bonus actions, and reactions for each combatant. The encounter saves
+those limits at creation and refreshes a combatant's pools on their own turn.
+Zero is a valid limit. The DM can grant additional resources during an
+encounter, and those grants last until the combatant's next refresh.
+
+The action bar shows unspent resources and the strikes left in a paid attack
+action. The first strike spends one action and any remaining strikes use it.
+Structured bonus-action attacks and spells use the separate bonus-action pool.
+The plan footer shows queued spending against the current actor's available
+counts and accounts for strikes already paid for. The server validates
+each command when the plan is sent. Accepted spending survives reload and
+receipt replay. See [Combat commands](reference/COMBAT_COMMANDS.md#turn-resource-limits)
+for the resource and compatibility rules.
 
 ## Durable death-save stabilization
 

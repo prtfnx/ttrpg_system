@@ -51,6 +51,18 @@ describe('SessionRulesTab', () => {
     });
   });
 
+  it('stages separate action limits for new encounters, including zero', () => {
+    render(<SessionRulesTab />);
+
+    expect(screen.getByRole('heading', { name: 'Turn limits for new encounters' })).toBeVisible();
+    fireEvent.change(screen.getByLabelText('Actions per turn'), { target: { value: '2' } });
+    fireEvent.change(screen.getByLabelText('Bonus actions per turn'), { target: { value: '0' } });
+    fireEvent.change(screen.getByLabelText('Reactions per turn'), { target: { value: '3' } });
+    expect(useSessionRulesStore.getState().draft).toEqual({
+      actions_per_turn: 2, bonus_actions_per_turn: 0, reactions_per_turn: 3,
+    });
+  });
+
   it('offers supported critical hit defaults and leaves massive damage to the DM', () => {
     render(<SessionRulesTab />);
 

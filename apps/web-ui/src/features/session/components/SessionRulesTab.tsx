@@ -132,15 +132,15 @@ export function SessionRulesTab() {
       </section>
 
       <section>
-        <h4>Turns &amp; Actions</h4>
-        <NumberInput label="Actions per turn" field="actions_per_turn" draft={draft} update={update} min={0} />
-        <NumberInput label="Bonus actions per turn" field="bonus_actions_per_turn" draft={draft} update={update} min={0} />
-        <NumberInput label="Reactions per turn" field="reactions_per_turn" draft={draft} update={update} min={0} />
-        <Toggle label="Allow players to end turn" field="allow_player_end_turn" draft={draft} update={update} />
+        <h4>Turn limits for new encounters</h4>
+        <NumberInput label="Actions per turn" field="actions_per_turn" draft={draft} update={update} min={0} max={1_000_000} />
+        <NumberInput label="Bonus actions per turn" field="bonus_actions_per_turn" draft={draft} update={update} min={0} max={1_000_000} />
+        <NumberInput label="Reactions per turn" field="reactions_per_turn" draft={draft} update={update} min={0} max={1_000_000} />
       </section>
 
       <section>
         <h4>Combat</h4>
+        <Toggle label="Allow players to end turn" field="allow_player_end_turn" draft={draft} update={update} />
         <Toggle label="Death saving throws for new encounters" field="death_saves_enabled" draft={draft} update={update} />
         <Select<SessionRules['critical_hit_rule']>
           label="Critical hits for new encounters"

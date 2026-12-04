@@ -5,7 +5,7 @@ Audience: contributors changing combat mutations or combat UI send paths.
 Status: partial. This page catalogs the current command model and command
 types. Use source code for exact payload validation.
 
-Last source audit: 2026-12-03
+Last source audit: 2026-12-04
 
 ## Source of truth
 
@@ -266,6 +266,35 @@ temporary HP, or when healing raises HP above 0. Healing that leaves HP at 0
 preserves the current downed or defeated state. Explicit DM HP overrides reset
 both counters. Public NPC views omit death-save counters when exact HP is
 withheld.
+
+## Turn resource limits
+
+At encounter creation, the server copies `actions_per_turn`,
+`bonus_actions_per_turn`, and `reactions_per_turn` from the current session
+rules. A DM can override them explicitly in `start_combat.settings`. Limits
+are whole numbers from zero through 1,000,000. Each combatant starts with the
+saved limits, including a combatant added later, and refreshes the three pools at
+the start of their own turn. Reactions are available before the combatant's
+first turn and can be spent on eligible off-turn triggers.
+
+- A regular attack spends one action on its first strike. Additional strikes
+  within that attack action are already paid. A new attack action requires
+  another action from the pool.
+- Dash, Dodge, Disengage, and ordinary spells each spend one action. A saved
+  structured attack or spell can specify `action_cost: "bonus_action"` on the
+  outer action entry. A bonus attack spends one bonus action per strike.
+  Opportunity attacks use one reaction and require an eligible regular melee
+  attack. Passing or expiry leaves the reaction pool available.
+- The DM's `grant_resource` override adds a positive whole number to the
+  action, bonus-action, or reaction pool. The resulting count can exceed the
+  per-turn limit until the next refresh, up to 1,000,000.
+
+Encounter snapshots, journal entries, and receipts carry the remaining counts.
+Older snapshots restore one or zero from each availability flag. An open
+legacy attack with an available action reserves that action and keeps its
+remaining strikes. Public state carries the counts and derives the legacy
+`has_action`, `has_bonus_action`, and `has_reaction` flags from unspent
+resources. The browser accepts either representation.
 
 ## Server result messages
 

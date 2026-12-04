@@ -21,16 +21,21 @@ It is message-based and should stay explicit.
 
 ## Combat payload contracts
 
-Combat-family source audit: 2026-11-25.
+Combat-family source audit: 2026-12-04.
 
-The canonical schema defines closed `combat_command` and `combat_state_request`
-data and validates `combat_state`, `action_result` and `action_rejected` responses.
+The canonical schema defines closed `combat_command`, `combat_state_request`,
+and `attack_preview` requests. It also validates `combat_state`, `action_result`,
+`action_rejected`, and `attack_preview_result` responses.
 Commands require 1-50 entries and reject unknown fields, invalid command names and
 unsafe numeric identities before dispatch, including inside transport batches.
 State queries carry either empty data or a bound receipt probe. The state/result
 contracts include role-filtered actors, read-only reaction summaries, nullable
 combat state and typed recovery hints. Domain authorization, mechanics and durable
 acceptance remain in the server combat services.
+
+DM attack previews simulate a roll using the active encounter table, its sight
+geometry, and the current cover setting. The closed result includes the cover,
+effective AC, attack roll, and rolled damage.
 
 The same generator now emits `apps/web-ui/src/lib/websocket/combat.generated.ts`.
 It follows canonical definitions to produce command types, outcome-specific

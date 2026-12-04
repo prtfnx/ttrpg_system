@@ -22,6 +22,25 @@ describe('canonical combat messages', () => {
     ]) expect(parseCombatMessage(result, result.type).data.combat).toBeNull();
   });
 
+  it('validates typed attack preview requests and results', () => {
+    const request = createCombatMessage(MessageType.ATTACK_PREVIEW, {
+      attacker_id: 'archer', target_id: 'guard', attack_type: 'ranged', attack_bonus: 4,
+    });
+    const result = createCombatMessage(MessageType.ATTACK_PREVIEW_RESULT, {
+      hit: false, is_critical: false, attack_roll: null, damage_dealt: 0,
+      reason: 'Target has full cover', cover: 'full', effective_ac: 15,
+    });
+
+    expect(parseCombatMessage(request, MessageType.ATTACK_PREVIEW).data).toEqual(request.data);
+    expect(parseCombatMessage(result, MessageType.ATTACK_PREVIEW_RESULT).data).toEqual(result.data);
+    expect(() => parseCombatMessage(createMessage(MessageType.ATTACK_PREVIEW, {
+      ...request.data, attack_bonus: 101,
+    }), MessageType.ATTACK_PREVIEW)).toThrow(/Invalid message/);
+    expect(() => parseCombatMessage(createMessage(MessageType.ATTACK_PREVIEW_RESULT, {
+      ...result.data, cover: 'unknown',
+    }), MessageType.ATTACK_PREVIEW_RESULT)).toThrow(/Invalid message/);
+  });
+
   it.each([{ commands: [] }, { commands: [{ type: 'invented', actor_id: 'actor' }] },
     { commands: [{ type: 'dodge', actor_id: 'actor' }], sequence_id: true },
     { commands: [{ type: 'dodge', actor_id: 'actor', user_id: 99 }] },

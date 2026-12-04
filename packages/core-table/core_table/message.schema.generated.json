@@ -425,6 +425,135 @@
     }
   },
   "$defs": {
+    "AttackPreviewRequest": {
+      "additionalProperties": false,
+      "properties": {
+        "attacker_id": {
+          "maxLength": 96,
+          "minLength": 1,
+          "title": "Attacker Id",
+          "type": "string"
+        },
+        "target_id": {
+          "maxLength": 96,
+          "minLength": 1,
+          "title": "Target Id",
+          "type": "string"
+        },
+        "table_id": {
+          "anyOf": [
+            {
+              "maxLength": 96,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Table Id"
+        },
+        "attack_bonus": {
+          "default": 0,
+          "maximum": 100,
+          "minimum": -100,
+          "title": "Attack Bonus",
+          "type": "integer"
+        },
+        "damage_formula": {
+          "default": "1d6",
+          "maxLength": 200,
+          "minLength": 1,
+          "title": "Damage Formula",
+          "type": "string"
+        },
+        "damage_type": {
+          "default": "bludgeoning",
+          "enum": [
+            "acid",
+            "bludgeoning",
+            "cold",
+            "fire",
+            "force",
+            "lightning",
+            "necrotic",
+            "piercing",
+            "poison",
+            "psychic",
+            "radiant",
+            "slashing",
+            "thunder"
+          ],
+          "title": "Damage Type",
+          "type": "string"
+        },
+        "attack_type": {
+          "default": "melee",
+          "enum": [
+            "melee",
+            "ranged"
+          ],
+          "title": "Attack Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "attacker_id",
+        "target_id"
+      ],
+      "title": "AttackPreviewRequest",
+      "type": "object"
+    },
+    "attackPreviewResultData": {
+      "type": "object",
+      "properties": {
+        "hit": {
+          "type": "boolean"
+        },
+        "is_critical": {
+          "type": "boolean"
+        },
+        "attack_roll": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "damage_dealt": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "reason": {
+          "type": "string"
+        },
+        "cover": {
+          "enum": [
+            "none",
+            "half",
+            "three_quarters",
+            "full"
+          ]
+        },
+        "effective_ac": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "hit",
+        "is_critical",
+        "attack_roll",
+        "damage_dealt",
+        "reason",
+        "cover",
+        "effective_ac"
+      ],
+      "additionalProperties": false
+    },
     "sessionRulesReplacement": {
       "type": "object",
       "minProperties": 1,
@@ -4095,6 +4224,50 @@
     }
   },
   "allOf": [
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "attack_preview"
+          }
+        },
+        "required": [
+          "type"
+        ]
+      },
+      "then": {
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/$defs/AttackPreviewRequest"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "attack_preview_result"
+          }
+        },
+        "required": [
+          "type"
+        ]
+      },
+      "then": {
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/$defs/attackPreviewResultData"
+          }
+        }
+      }
+    },
     {
       "if": {
         "properties": {

@@ -9,6 +9,8 @@ COMBAT_PAYLOADS = {
     "combat_command": "CombatCommandEnvelope",
     "combat_state_request": "combatStateRequestData",
     "combat_state": "combatStateData",
+    "attack_preview": "AttackPreviewRequest",
+    "attack_preview_result": "attackPreviewResultData",
     "action_result": "actionResultData",
     "action_rejected": "actionRejectedData",
 }

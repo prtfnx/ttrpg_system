@@ -10,14 +10,14 @@ from pydantic import ValidationError
 from service.combat_actions import CombatActionDefinition, available_combat_actions
 from service.combat_command_service import CombatCommandEnvelope
 from service.combat_state_presenter import CombatStatePresenter
-from service.protocol.combat import CombatReceiptProbe
+from service.protocol.combat import AttackPreviewRequest, CombatReceiptProbe
 from tests.unit.test_combat_reactions import game as game
 
 SCHEMA = Path(__file__).resolve().parents[4] / "packages/core-table/protocol/message.schema.json"
 
 
-@pytest.mark.parametrize("model", [CombatCommandEnvelope, CombatReceiptProbe])
-def test_canonical_command_and_receipt_definitions_match_their_domain_models(model):
+@pytest.mark.parametrize("model", [CombatCommandEnvelope, CombatReceiptProbe, AttackPreviewRequest])
+def test_canonical_combat_request_definitions_match_their_domain_models(model):
     canonical = json.loads(SCHEMA.read_text(encoding="utf-8"))["$defs"]
     expected = model.model_json_schema()
     for name, definition in expected.pop("$defs", {}).items():
@@ -28,6 +28,18 @@ def test_canonical_command_and_receipt_definitions_match_their_domain_models(mod
 def test_missing_command_list_is_rejected_before_application():
     with pytest.raises(ValidationError):
         CombatCommandEnvelope.model_validate({"sequence_id": 42})
+
+
+def test_attack_preview_wire_enforces_closed_requests_and_complete_results():
+    request = {'attacker_id': 'attacker', 'target_id': 'target'}
+    result = {'hit': False, 'is_critical': False, 'attack_roll': None, 'damage_dealt': 0,
+              'reason': 'Target has full cover', 'cover': 'full', 'effective_ac': 14}
+    assert Message.from_dict({'type': 'attack_preview', 'data': request})
+    assert Message.from_dict({'type': 'attack_preview_result', 'data': result})
+    with pytest.raises(ValueError, match='Invalid protocol message'):
+        Message.from_dict({'type': 'attack_preview', 'data': {**request, 'attack_bonus': '4'}})
+    with pytest.raises(ValueError, match='Invalid protocol message'):
+        Message.from_dict({'type': 'attack_preview_result', 'data': {**result, 'cover': 'unknown'}})
 
 
 def test_available_action_schema_matches_serialized_structured_mechanics():

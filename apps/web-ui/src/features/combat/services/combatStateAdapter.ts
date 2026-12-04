@@ -1,6 +1,7 @@
 import { createMessage, MessageType } from '@lib/websocket/message';
 import { parseCombatMessage } from '@lib/websocket/combatMessages';
 import type { CombatStateView } from '../stores/combatStore';
+import { remainingTurnResources } from './combatEligibility';
 
 /** Validate public wire data, then fill fields omitted by older/public views. */
 export function decodeCombatState(value: unknown): CombatStateView | null {
@@ -26,25 +27,34 @@ export function decodeCombatState(value: unknown): CombatStateView | null {
       ai_auto_act: settings?.ai_auto_act ?? false,
       death_saves_enabled: settings?.death_saves_enabled ?? true,
       critical_hit_rule: settings?.critical_hit_rule ?? 'double_dice',
+      actions_per_turn: settings?.actions_per_turn ?? 1,
+      bonus_actions_per_turn: settings?.bonus_actions_per_turn ?? 1,
+      reactions_per_turn: settings?.reactions_per_turn ?? 1,
     },
-    combatants: wire.combatants.map(actor => ({
-      ...actor,
-      character_id: actor.character_id ?? null,
-      name: actor.name ?? '',
-      initiative: actor.initiative ?? null,
-      has_action: actor.has_action ?? false,
-      has_bonus_action: actor.has_bonus_action ?? false,
-      has_reaction: actor.has_reaction ?? false,
-      movement_remaining: actor.movement_remaining ?? 0,
-      movement_speed: actor.movement_speed ?? 0,
-      hp: actor.hp ?? null,
-      max_hp: actor.max_hp ?? null,
-      temp_hp: actor.temp_hp ?? 0,
-      conditions: actor.conditions ?? [],
-      is_npc: actor.is_npc ?? false,
-      is_hidden: actor.is_hidden ?? false,
-      is_defeated: actor.is_defeated ?? false,
-      controlled_by: actor.controlled_by ?? [],
-    })),
+    combatants: wire.combatants.map(actor => {
+      const remaining = remainingTurnResources(actor);
+      return {
+        ...actor,
+        character_id: actor.character_id ?? null,
+        name: actor.name ?? '',
+        initiative: actor.initiative ?? null,
+        actions_remaining: remaining.action,
+        bonus_actions_remaining: remaining.bonus_action,
+        reactions_remaining: remaining.reaction,
+        has_action: remaining.action > 0,
+        has_bonus_action: remaining.bonus_action > 0,
+        has_reaction: remaining.reaction > 0,
+        movement_remaining: actor.movement_remaining ?? 0,
+        movement_speed: actor.movement_speed ?? 0,
+        hp: actor.hp ?? null,
+        max_hp: actor.max_hp ?? null,
+        temp_hp: actor.temp_hp ?? 0,
+        conditions: actor.conditions ?? [],
+        is_npc: actor.is_npc ?? false,
+        is_hidden: actor.is_hidden ?? false,
+        is_defeated: actor.is_defeated ?? false,
+        controlled_by: actor.controlled_by ?? [],
+      };
+    }),
   };
 }

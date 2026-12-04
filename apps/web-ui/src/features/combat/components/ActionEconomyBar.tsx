@@ -3,6 +3,7 @@ import { useCombatStore } from '../stores/combatStore';
 import { useGameStore } from '@/store';
 import { isDM } from '@features/session/types/roles';
 import { getCurrentTurnCombatant } from '../services/combatTurnOrder';
+import { remainingAttacksInAction, remainingTurnResources } from '../services/combatEligibility';
 
 export function ActionEconomyBar() {
   const combat = useCombatStore((s) => s.combat);
@@ -19,11 +20,14 @@ export function ActionEconomyBar() {
     || (!dmMode && (userId === null || !current.controlled_by.includes(String(userId))))
   ) return null;
 
+  const resources = remainingTurnResources(current);
+  const attacks = remainingAttacksInAction(current);
   return (
     <div className={styles.bar}>
-      <Pip label="Action" used={!current.has_action} />
-      <Pip label="Bonus" used={!current.has_bonus_action} />
-      <Pip label="Reaction" used={!current.has_reaction} />
+      <Pip label="Action" remaining={resources.action} />
+      <Pip label="Bonus" remaining={resources.bonus_action} />
+      <Pip label="Reaction" remaining={resources.reaction} />
+      {attacks > 0 && <Pip label="Attacks left" remaining={attacks} />}
       <div className={styles.move}>
         <span className={styles.movePips}>
           {Array.from({ length: Math.ceil(current.movement_speed / 5) }).map((_, i) => (
@@ -42,10 +46,10 @@ export function ActionEconomyBar() {
   );
 }
 
-function Pip({ label, used }: { label: string; used: boolean }) {
+function Pip({ label, remaining }: { label: string; remaining: number }) {
   return (
-    <div className={[styles.pip, used ? styles.pipUsed : styles.pipAvail].join(' ')}>
-      {label}
+    <div className={[styles.pip, remaining > 0 ? styles.pipAvail : styles.pipUsed].join(' ')}>
+      {label} <span>{remaining}</span>
     </div>
   );
 }

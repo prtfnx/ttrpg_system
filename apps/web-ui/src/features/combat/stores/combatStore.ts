@@ -13,6 +13,7 @@ export interface AvailableCombatAction {
   action_id: string;
   name: string;
   kind: 'attack' | 'spell';
+  action_cost?: 'action' | 'bonus_action';
   effect: 'attack_roll' | 'saving_throw' | 'automatic';
   damage_formula: string;
   damage_type: string;
@@ -36,6 +37,9 @@ export interface Combatant {
   has_action: boolean;
   has_bonus_action: boolean;
   has_reaction: boolean;
+  actions_remaining?: number;
+  bonus_actions_remaining?: number;
+  reactions_remaining?: number;
   movement_remaining: number;
   movement_speed: number;
   hp: number | null;  // null when server hides it
@@ -82,6 +86,9 @@ export interface CombatSettings {
   ai_auto_act: boolean;
   death_saves_enabled: boolean;
   critical_hit_rule: string;
+  actions_per_turn?: number;
+  bonus_actions_per_turn?: number;
+  reactions_per_turn?: number;
 }
 
 export interface ReactionPrompt {

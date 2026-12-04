@@ -266,6 +266,19 @@ describe('ActionEconomyBar', () => {
     expect(screen.getByText('Reaction')).toBeTruthy();
   });
 
+  it('shows counts for each resource and strikes left in a paid action', () => {
+    useCombatStore.setState({ combat: { ...baseCombat, combatants: [makeCombatant({
+      actions_remaining: 0, bonus_actions_remaining: 2, reactions_remaining: 3,
+      attacks_per_action: 3, attacks_used_this_action: 2,
+    })] } });
+    render(<ActionEconomyBar />);
+
+    expect(screen.getByText('Action')).toHaveTextContent('Action 0');
+    expect(screen.getByText('Bonus')).toHaveTextContent('Bonus 2');
+    expect(screen.getByText('Reaction')).toHaveTextContent('Reaction 3');
+    expect(screen.getByText('Attacks left')).toHaveTextContent('Attacks left 1');
+  });
+
   it('shows the active actor economy to a DM without token ownership', () => {
     useGameStore.setState({ sessionRole: 'owner', userId: 42 });
     useCombatStore.setState({
@@ -453,6 +466,31 @@ describe('ActionPanel', () => {
     const command = mockOptionalProtocol.sendMessage.mock.calls[0]?.[0]?.data.commands[0];
     expect(command).toMatchObject({ type: 'cast_spell', manual: true, effect: 'automatic' });
     expect(command).not.toHaveProperty('action_id');
+  });
+
+  it('allows remaining strikes and bonus spells without enabling regular utilities', () => {
+    const actor = makeCombatant({
+      available_actions: [sword, { ...bolt, action_cost: 'bonus_action' }], spell_slots: { 1: 1 },
+      actions_remaining: 0, bonus_actions_remaining: 2, attacks_per_action: 2, attacks_used_this_action: 1,
+    });
+    const target = makeCombatant({ combatant_id: 'target' });
+    useCombatStore.setState({ combat: { ...baseCombat, combatants: [actor, target] } });
+    usePlanningStore.setState({ isPlanningMode: true, selectedSpriteId: actor.entity_id });
+    render(<ActionPanel />);
+
+    const attack = screen.getByRole('button', { name: 'Attack' });
+    const spell = screen.getByRole('button', { name: 'Cast Spell' });
+    expect(attack).toBeEnabled();
+    expect(spell).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Dodge' })).toBeDisabled();
+    fireEvent.click(spell);
+    expect(usePlanningStore.getState().queue[0]).toMatchObject({ action_id: 'bolt', cost_type: 'bonus_action' });
+
+    act(() => useCombatStore.setState({ combat: { ...baseCombat, combatants: [{
+      ...actor, bonus_actions_remaining: 0, attacks_used_this_action: 2,
+    }, target] } }));
+    expect(attack).toBeDisabled();
+    expect(spell).toBeDisabled();
   });
 
   it('shows supported cantrips even when every spell slot is exhausted', () => {

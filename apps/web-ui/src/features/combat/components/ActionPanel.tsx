@@ -4,7 +4,7 @@ import { Footprints, LogOut, Shield, Swords, Zap } from 'lucide-react';
 import { useState } from 'react';
 import type { CombatCommandType } from '../hooks/useCombatCommands';
 import { useCombatCommands } from '../hooks/useCombatCommands';
-import { canMoveInCombat, canTakeCombatAction } from '../services/combatEligibility';
+import { canMoveInCombat, canTakeCombatAction, remainingAttacksInAction, remainingTurnResources } from '../services/combatEligibility';
 import { useCombatStore } from '../stores/combatStore';
 import { usePlanningStore } from '../stores/planningStore';
 import { useSessionRulesStore } from '../stores/sessionRulesStore';
@@ -68,13 +68,21 @@ export function ActionPanel() {
   const selectedSpellLevel = availableSpellLevels.includes(spellLevel)
     ? spellLevel
     : availableSpellLevels[0] ?? spellLevel;
+  const resources = remainingTurnResources(current);
+  const canAct = canTakeCombatAction(current);
+  const attackCost = manual ? 'action' : attack?.action_cost ?? 'action';
+  const spellCost = manual ? 'action' : spell?.action_cost ?? 'action';
+  const canAttack = canAct && selectedTargetId && (manual || attack)
+    && (resources[attackCost] > 0 || (attackCost === 'action' && remainingAttacksInAction(current) > 0));
+  const canCast = canAct && selectedTargetId && resources[spellCost] > 0
+    && (manual ? availableSpellLevels.length > 0 && spellName.trim() : spellHasRequiredSlot);
 
   const sendCommand = (commandType: CombatCommandType) => {
     sendUtilityAction(current.combatant_id, commandType);
   };
 
   const attackTarget = () => {
-    if (!selectedTargetId || (!manual && !attack)) return;
+    if (!canAttack) return;
     if (isPlanningMode) {
       const target = targets.find((combatant) => combatant.combatant_id === selectedTargetId);
       addAction({
@@ -87,7 +95,7 @@ export function ActionPanel() {
         manual,
         ...(manual ? { damage_formula: spellDamage.trim(), damage_type: damageType, range_ft: rangeFt, attack_bonus: attackBonus } : {}),
         target_id: selectedTargetId,
-        cost_type: 'action',
+        cost_type: attackCost,
       });
       return;
     }
@@ -102,7 +110,7 @@ export function ActionPanel() {
   };
 
   const castSpell = () => {
-    if (!selectedTargetId || (manual ? !selectedSpellLevel || !spellName.trim() : !spellHasRequiredSlot)) return;
+    if (!canCast) return;
     const name = manual ? spellName.trim() : spell!.name;
     if (isPlanningMode) {
       addAction({
@@ -118,7 +126,7 @@ export function ActionPanel() {
         spell_name: name,
         spell_level: manual ? Number(selectedSpellLevel) : spell?.spell_level,
         ...(manual ? { damage_formula: spellDamage.trim(), damage_type: damageType, range_ft: rangeFt } : {}),
-        cost_type: 'action',
+        cost_type: spellCost,
       });
       return;
     }
@@ -136,8 +144,7 @@ export function ActionPanel() {
     });
   };
 
-  const noAction = !current.has_action || !canTakeCombatAction(current);
-  const noTarget = !selectedTargetId;
+  const noAction = resources.action === 0 || !canAct;
   const canEndTurn = dmMode || (sessionEndTurn !== false && combat.settings?.allow_player_end_turn !== false);
 
   return (
@@ -187,7 +194,11 @@ export function ActionPanel() {
         <label className={styles.field}>
           <span>Attack definition</span>
           <select className={styles.select} value={attack?.action_id} onChange={(event) => setAttackId(event.target.value)}>
-            {attacks.map((action) => <option key={action.action_id} value={action.action_id}>{action.name}</option>)}
+            {attacks.map((action) => (
+              <option key={action.action_id} value={action.action_id}>
+                {action.name}{action.action_cost === 'bonus_action' ? ' (Bonus action)' : ''}
+              </option>
+            ))}
           </select>
         </label>
       )}
@@ -197,9 +208,9 @@ export function ActionPanel() {
       <div className={styles.grid}>
         <button
           className={styles.btn}
-          disabled={noAction || noTarget || (!manual && !attack)}
+          disabled={!canAttack}
           onClick={attackTarget}
-          title="Attack (action)"
+          title={attackCost === 'bonus_action' ? 'Attack (bonus action)' : 'Attack (action)'}
         >
           <Swords size={14} aria-hidden /> Attack
         </button>
@@ -244,7 +255,11 @@ export function ActionPanel() {
               value={spellName}
               onChange={(event) => setSpellName(event.target.value)}
             /> : <select className={styles.select} value={spell?.action_id} onChange={(event) => setSpellId(event.target.value)}>
-              {spells.map((action) => <option key={action.action_id} value={action.action_id}>{action.name} (L{action.spell_level})</option>)}
+              {spells.map((action) => (
+                <option key={action.action_id} value={action.action_id}>
+                  {action.name} (L{action.spell_level}{action.action_cost === 'bonus_action' ? ', bonus action' : ''})
+                </option>
+              ))}
             </select>}
           </label>
           {manual && <div className={styles.row}>
@@ -264,9 +279,9 @@ export function ActionPanel() {
           </div>}
           <button
             className={styles.btn}
-            disabled={noAction || noTarget || (manual ? !spellName.trim() : !spellHasRequiredSlot)}
+            disabled={!canCast}
             onClick={castSpell}
-            title="Cast spell (action)"
+            title={spellCost === 'bonus_action' ? 'Cast spell (bonus action)' : 'Cast spell (action)'}
           >
             <Zap size={14} aria-hidden /> Cast Spell
           </button>

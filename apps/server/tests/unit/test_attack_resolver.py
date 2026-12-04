@@ -53,31 +53,41 @@ def test_attack_hit_or_miss(resolver):
     assert result.damage_dealt == 6
 
 
-def test_attack_auto_miss_on_one(resolver):
-    attacker = make_attacker()
-    target = make_target(ac=1)
-    # Force a natural 1 by checking a large sample
-    import random
-    random.seed(1)
-    misses = 0
-    for _ in range(100):
-        r = resolver.resolve_attack(attacker=attacker, target=target, attack_bonus=100, damage_formula='1d6')
-        if not r.hit:
-            misses += 1
-    assert misses > 0  # Some should be natural 1s
+@pytest.mark.parametrize('advantage', [False, True])
+def test_attack_auto_miss_on_selected_natural_one(resolver, advantage):
+    with patch('core_table.dice.random.randint', return_value=1):
+        result = resolver.resolve_attack(make_attacker(), make_target(ac=1), attack_bonus=100,
+                                         damage_formula='1d6', advantage=advantage)
+    assert not result.hit and result.is_fumble
 
 
-def test_incapacitated_target_auto_crit(resolver):
-    import uuid
-    attacker = make_attacker()
-    target = make_target()
-    target.conditions.append(ActiveCondition(
-        condition_id=str(uuid.uuid4()),
-        condition_type=ConditionType.PARALYZED,
-        source='dm', duration_type='permanent',
-    ))
-    result = resolver.resolve_attack(attacker=attacker, target=target, attack_bonus=100, damage_formula='1d6')
-    assert result.is_critical
+@pytest.mark.parametrize('condition', [ConditionType.PARALYZED, ConditionType.UNCONSCIOUS])
+@pytest.mark.parametrize('attack_type', ['melee', 'ranged'])
+def test_condition_grants_automatic_crit_only_to_a_melee_hit(resolver, condition, attack_type):
+    status = ActiveCondition('status', condition, 'dm', 'permanent')
+    with patch('core_table.dice.random.randint', side_effect=lambda _low, high: 10 if high == 20 else 3):
+        result = resolver.resolve_attack(make_attacker(), make_target(conditions=[status]),
+                                         attack_bonus=10, damage_formula='1d6', attack_type=attack_type)
+    assert result.hit
+    assert result.is_critical is (attack_type == 'melee')
+    assert result.damage_dealt == (6 if attack_type == 'melee' else 3)
+
+
+@pytest.mark.parametrize('attacker_prone,target_prone,attack_type,expected', [
+    (False, True, 'melee', 'advantage'),
+    (False, True, 'ranged', 'disadvantage'),
+    (True, False, 'melee', 'disadvantage'),
+    (True, True, 'melee', None),
+])
+def test_prone_uses_attack_type_and_combines_with_attacker_conditions(resolver, attacker_prone, target_prone,
+                                                                      attack_type, expected):
+    prone = ActiveCondition('prone', ConditionType.PRONE, 'dm', 'permanent')
+    attacker = make_attacker(conditions=[prone] if attacker_prone else [])
+    target = make_target(conditions=[prone] if target_prone else [])
+    with patch('core_table.dice.random.randint', side_effect=lambda _low, high: 10 if high == 20 else 3):
+        result = resolver.resolve_attack(attacker, target, 10, '1d6', attack_type=attack_type)
+    assert result.attack_roll is not None
+    assert result.attack_roll.advantage == expected
 
 
 def test_saving_throw_success(resolver):

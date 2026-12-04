@@ -30,7 +30,7 @@ class SaveResult:
     dc: int = 0
 
 
-INCAPACITATING_COND = {'paralyzed', 'unconscious'}
+MELEE_CRITICAL_CONDITIONS = {'paralyzed', 'unconscious'}
 
 
 class AttackResolver:
@@ -49,15 +49,16 @@ class AttackResolver:
         # Advantage/disadvantage from conditions
         conds = attacker.condition_types()
         target_conds = target.condition_types()
-        if 'poisoned' in conds or 'frightened' in conds:
-            disadvantage = True
-        if 'blinded' in conds:
+        if not conds.isdisjoint({'poisoned', 'frightened', 'blinded', 'prone'}):
             disadvantage = True
         if 'invisible' in conds:
             advantage = True
         # Prone: melee has advantage, ranged has disadvantage
         if 'prone' in target_conds:
-            advantage = True  # simplified: assume melee
+            if attack_type == 'melee':
+                advantage = True
+            else:
+                disadvantage = True
 
         # Dodge: target used Dodge action → attacker has disadvantage
         if target.is_dodging:
@@ -93,15 +94,16 @@ class AttackResolver:
         else:
             roll = DiceEngine.roll(formula)
 
-        if roll.is_fumble and not (advantage and not disadvantage):
+        if roll.is_fumble:
             return AttackResult(hit=False, is_fumble=True, attack_roll=roll, reason="Natural 1")
 
         hit = roll.is_critical or (roll.total >= effective_ac)
         if not hit:
             return AttackResult(hit=False, attack_roll=roll, reason=f"Miss ({roll.total} vs AC {effective_ac})")
 
-        # Incapacitated targets: crits at melee
-        is_crit = roll.is_critical or any(t in target_conds for t in INCAPACITATING_COND)
+        is_crit = roll.is_critical or (
+            attack_type == 'melee' and not target_conds.isdisjoint(MELEE_CRITICAL_CONDITIONS)
+        )
         dmg_roll = DiceEngine.roll(damage_formula)
         if is_crit:
             dmg_roll = DiceEngine.apply_critical(dmg_roll, self.rules.critical_hit_rule, is_critical=True)

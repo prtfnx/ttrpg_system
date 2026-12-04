@@ -32,7 +32,7 @@ export function DMResourcePanel({
     );
   }, [availableSlotLevels]);
 
-  const restoreResource = (resource: DMResourceType) => {
+  const grantResource = (resource: DMResourceType) => {
     if (disabled) return;
     sendDMOverride({
       actorId: combatantId,
@@ -70,23 +70,23 @@ export function DMResourcePanel({
         <button
           className={styles.btn}
           disabled={disabled}
-          onClick={() => restoreResource('action')}
+          onClick={() => grantResource('action')}
         >
-          Restore Action
+          Grant Action
         </button>
         <button
           className={styles.btn}
           disabled={disabled}
-          onClick={() => restoreResource('bonus_action')}
+          onClick={() => grantResource('bonus_action')}
         >
-          Restore Bonus
+          Grant Bonus Action
         </button>
         <button
           className={styles.btn}
           disabled={disabled}
-          onClick={() => restoreResource('reaction')}
+          onClick={() => grantResource('reaction')}
         >
-          Restore Reaction
+          Grant Reaction
         </button>
       </div>
       <div className={styles.row}>

@@ -77,6 +77,26 @@ describe('PlanningQueue', () => {
     expect(screen.getByText('Town move')).toBeInTheDocument();
   });
 
+  it('counts paid strikes, new attack groups, and bonus actions separately', () => {
+    vi.mocked(useCombatStore).mockReturnValue({ table_id: 'table', current_turn_index: 0,
+      combatants: [{ combatant_id: 'ada', actions_remaining: 2, bonus_actions_remaining: 2, reactions_remaining: 0,
+        attacks_per_action: 2, attacks_used_this_action: 1,
+        available_actions: [{ action_id: 'offhand', action_cost: 'bonus_action' }] }],
+    });
+    setup({ queue: [
+      ...[1, 2, 3, 4].map(id => ({ id: `attack-${id}`, actor_id: 'ada', action_type: 'attack', label: 'Attack' })),
+      { id: 'offhand', actor_id: 'ada', action_type: 'attack', action_id: 'offhand', label: 'Offhand', cost_type: 'action' },
+      { id: 'dash', actor_id: 'ada', action_type: 'dash', label: 'Dash' },
+      { id: 'peer', actor_id: 'borin', action_type: 'attack', label: 'Peer attack' },
+    ] });
+
+    render(<PlanningQueue />);
+
+    expect(screen.getByText('Action 3/2')).toBeInTheDocument();
+    expect(screen.getByText('Bonus 1/2')).toBeInTheDocument();
+    expect(screen.getByText('Reaction 0/0')).toBeInTheDocument();
+  });
+
   it('calls removeAction when remove button is clicked', async () => {
     const user = userEvent.setup();
     setup({

@@ -1,5 +1,6 @@
 .bar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2);
   padding: var(--space-1-5) var(--space-3);
@@ -23,7 +24,6 @@
 .pipUsed {
   background: var(--bg-secondary);
   color: var(--text-muted);
-  text-decoration: line-through;
 }
 
 .move {

@@ -395,11 +395,15 @@ describe('DMCombatPanel - damage', () => {
 describe('DMCombatPanel - resource overrides', () => {
   beforeEach(() => useCombatStore.setState({ combat: mockCombat }));
 
-  it('restores the selected combatant action through a canonical DM override', async () => {
+  it.each([
+    ['Grant Action', 'action'],
+    ['Grant Bonus Action', 'bonus_action'],
+    ['Grant Reaction', 'reaction'],
+  ])('adds one resource with %s', async (label, resource) => {
     const user = userEvent.setup();
     render(<DMCombatPanel />);
     await user.selectOptions(screen.getAllByRole('combobox')[0], 'c1');
-    await user.click(screen.getByRole('button', { name: /restore action/i }));
+    await user.click(screen.getByRole('button', { name: label }));
 
     expect(mockSendMessage).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -409,7 +413,7 @@ describe('DMCombatPanel - resource overrides', () => {
             type: 'dm_override',
             actor_id: 'c1',
             override_type: 'grant_resource',
-            resource: 'action',
+            resource,
             value: 1,
           })],
         }),
@@ -443,7 +447,7 @@ describe('DMCombatPanel - resource overrides', () => {
 
   it('keeps resource controls disabled until a combatant is selected', () => {
     render(<DMCombatPanel />);
-    expect(screen.getByRole('button', { name: /restore action/i })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Grant Action' })).toBeDisabled();
     expect(screen.getByRole('button', { name: /grant movement/i })).toBeDisabled();
   });
 

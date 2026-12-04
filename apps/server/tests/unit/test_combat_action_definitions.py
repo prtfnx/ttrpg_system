@@ -18,12 +18,17 @@ def test_only_explicit_supported_metadata_becomes_executable():
         {'name': 'Descriptive', 'description': 'Deal 100d100 force damage'},
         {'name': 'Sword', 'combat': definition()},
         {'name': 'Bonus action', 'action_cost': 'bonus_action', 'combat': definition()},
+        {'name': 'Descriptive bonus action', 'action_cost': 'bonus_action', 'description': 'A prose-only effect'},
+        {'name': 'Reaction definition', 'action_cost': 'reaction', 'combat': definition()},
         {'name': 'Malformed', 'combat': definition(damage_formula='1000000000d8')},
     )
     actions = available_combat_actions(source)
-    assert [action.name for action in actions] == ['Sword']
+    assert [(action.name, action.action_cost) for action in actions] == [
+        ('Sword', 'action'), ('Bonus action', 'bonus_action'),
+    ]
     assert actions[0].damage_formula == '1d8+3'
     assert find_combat_action(source, actions[0].action_id) == actions[0]
+    assert find_combat_action(source, actions[1].action_id) == actions[1]
     assert find_combat_action(source, 'action_unknown') is None
 
 

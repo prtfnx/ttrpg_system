@@ -449,6 +449,11 @@ class CombatEngine:
                 c.temp_hp = snap.get('temp_hp', c.temp_hp)
                 c.has_action = snap.get('has_action', c.has_action)
                 c.has_bonus_action = snap.get('has_bonus_action', c.has_bonus_action)
+                c.has_reaction = snap.get('has_reaction', c.has_reaction)
+                c.actions_remaining = snap.get('actions_remaining', c.actions_remaining)
+                c.bonus_actions_remaining = snap.get('bonus_actions_remaining', c.bonus_actions_remaining)
+                c.reactions_remaining = snap.get('reactions_remaining', c.reactions_remaining)
+                c.attacks_used_this_action = snap.get('attacks_used_this_action', c.attacks_used_this_action)
                 c.movement_remaining = snap.get('movement_remaining', c.movement_remaining)
                 c.concentration_spell = snap.get('concentration_spell', c.concentration_spell)
                 cls._set_defeated(state, c, snap.get('is_defeated', c.hp <= 0))
@@ -456,6 +461,7 @@ class CombatEngine:
         for c in state.combatants:
             if c.combatant_id == attack.get('combatant_id'):
                 c.actions_remaining = attack['actions_remaining']
+                c.bonus_actions_remaining = attack.get('bonus_actions_remaining', c.bonus_actions_remaining)
                 c.attacks_used_this_action = attack['attacks_used_this_action']
                 break
         return True
@@ -634,6 +640,7 @@ class CombatEngine:
         weapon_range_ft: float = 5.0,
         table=None,
         rules: SessionRules | None = None,
+        action_cost: ActionCost = ActionCost.ACTION,
     ) -> dict:
         """Resolve an attack server-authoritatively. Returns result dict."""
         from service.attack_resolver import AttackResolver
@@ -648,9 +655,9 @@ class CombatEngine:
             return {'error': 'Combatant not found'}
         if target.is_defeated:
             return {'error': 'Target is already defeated'}
-        continuing_attack = attacker.has_attack_in_progress()
-        if not continuing_attack and not attacker.has_action:
-            return {'error': 'No action remaining'}
+        continuing_attack = action_cost == ActionCost.ACTION and attacker.has_attack_in_progress()
+        if not continuing_attack and attacker.remaining_turn_resource(action_cost) == 0:
+            return {'error': f'No {action_cost.value.replace("_", " ")} remaining'}
 
         rules = rules or SessionRules(session_id=session_id, critical_hit_rule=state.settings.critical_hit_rule)
         # Direct engine calls also check range unless the session disables it.
@@ -671,6 +678,7 @@ class CombatEngine:
         state_before['attacker'] = {
             'combatant_id': attacker_id,
             'actions_remaining': attacker.actions_remaining,
+            'bonus_actions_remaining': attacker.bonus_actions_remaining,
             'attacks_used_this_action': attacker.attacks_used_this_action,
         }
 
@@ -685,9 +693,9 @@ class CombatEngine:
         )
 
         if not continuing_attack:
-            attacker.adjust_turn_resource(ActionCost.ACTION, -1)
-            attacker.attacks_used_this_action = 0
-        attacker.attacks_used_this_action += 1
+            attacker.adjust_turn_resource(action_cost, -1)
+        if action_cost == ActionCost.ACTION:
+            attacker.attacks_used_this_action = attacker.attacks_used_this_action + 1 if continuing_attack else 1
 
         damage_result: dict = {}
         if result.hit:
@@ -701,7 +709,7 @@ class CombatEngine:
             turn_index=state.current_turn_index,
             actor_id=attacker_id,
             action_type='attack',
-            action_cost='action',
+            action_cost=action_cost.value,
             target_ids=[target_id],
             rolls=[{'attack': result.attack_roll.total if result.attack_roll else None,
                     'damage': result.damage_dealt}],
@@ -803,6 +811,7 @@ class CombatEngine:
         save_half: bool = True,
         table=None,
         rules: SessionRules | None = None,
+        action_cost: ActionCost = ActionCost.ACTION,
     ) -> dict:
         state = cls._active.get(session_id)
         if not state:
@@ -810,8 +819,8 @@ class CombatEngine:
         caster = next((x for x in state.combatants if x.combatant_id == caster_id), None)
         if not caster:
             return {'error': 'Combatant not found'}
-        if not caster.has_action:
-            return {'error': 'No action remaining'}
+        if caster.remaining_turn_resource(action_cost) == 0:
+            return {'error': f'No {action_cost.value.replace("_", " ")} remaining'}
 
         targets = [x for x in state.combatants if x.combatant_id in target_ids]
         rules = rules or SessionRules(session_id=session_id, critical_hit_rule=state.settings.critical_hit_rule)
@@ -828,7 +837,7 @@ class CombatEngine:
         if not result.success:
             return {'error': result.reason}
 
-        caster.adjust_turn_resource(ActionCost.ACTION, -1)
+        caster.adjust_turn_resource(action_cost, -1)
         if is_concentration:
             caster.concentration_spell = spell_name
 
@@ -846,7 +855,7 @@ class CombatEngine:
             turn_index=state.current_turn_index,
             actor_id=caster_id,
             action_type='spell',
-            action_cost='action',
+            action_cost=action_cost.value,
             outcome=spell_name,
             timestamp=time.time(),
         )

@@ -73,7 +73,7 @@ def eligible_triggers(state, table, mover, path):
         actions = [
             action
             for action in available_combat_actions(actor)
-            if action.kind == "attack" and action.attack_type == "melee"
+            if action.kind == "attack" and action.attack_type == "melee" and action.action_cost == "action"
         ]
         for reach in sorted({action.range_ft for action in actions}):
             for index, (first, last) in enumerate(zip(path, path[1:])):

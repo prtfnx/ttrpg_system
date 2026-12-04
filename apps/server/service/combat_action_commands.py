@@ -126,10 +126,11 @@ def apply_combat_action(service, command, context, state, actor_id):
         table = context.table_lookup(state.table_id)
         validate_targets(state, actor, targets, table, action, context.role,
                          enforce_range=opportunity or rules.enforce_range is not False)
-        if opportunity and action.attack_type != 'melee':
-            raise ActionCommandRejected('Opportunity attacks require a melee attack')
+        if opportunity and (action.attack_type != 'melee' or action.action_cost != 'action'):
+            raise ActionCommandRejected('Opportunity attacks require a melee attack that uses an action')
     except ActionCommandRejected as exc:
         return {'error': str(exc)}
+    action_cost = ActionCost(action.action_cost)
     if spell:
         return service._engine.execute_spell(
             context.session_code, caster_id=actor_id, spell_name=action.name, spell_level=action.spell_level,
@@ -137,13 +138,14 @@ def apply_combat_action(service, command, context, state, actor_id):
             save_ability=action.save_ability or '', save_dc=action.save_dc, damage_type=action.damage_type,
             requires_attack_roll=action.effect == 'attack_roll', attack_bonus=action.attack_bonus,
             is_concentration=action.is_concentration, effect=action.effect, save_half=action.save_half, table=table,
-            attack_type=action.attack_type, rules=rules,
+            attack_type=action.attack_type, rules=rules, action_cost=action_cost,
         )
     if not opportunity:
         return service._engine.execute_attack(
             context.session_code, attacker_id=actor_id, target_id=targets[0].combatant_id,
             attack_bonus=action.attack_bonus, damage_formula=action.damage_formula, damage_type=action.damage_type,
             attack_type=action.attack_type, weapon_range_ft=action.range_ft, table=table, rules=rules,
+            action_cost=action_cost,
         )
     if not actor.adjust_turn_resource(ActionCost.REACTION, -1):
         return {'error': 'Reaction already used'}

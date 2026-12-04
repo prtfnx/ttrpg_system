@@ -10,6 +10,7 @@ from core_table.table import VirtualTable
 from service.combat_actions import available_combat_actions
 from service.combat_command_service import CombatCommandContext, CombatCommandService
 from service.combat_engine import CombatEngine
+from service.combat_reactions import eligible_triggers
 
 
 @pytest.fixture
@@ -64,6 +65,40 @@ def test_server_uses_actor_mechanics_and_spends_resources_once(scenario, kind):
     assert scenario.enemy.hp == 14
     assert not scenario.hero.has_action
     assert scenario.hero.spell_slots[1] == (1 if kind == 'cast_spell' else 2)
+
+
+@pytest.mark.parametrize('kind,index', [('attack', 0), ('cast_spell', 1)])
+def test_structured_bonus_actions_spend_only_the_bonus_budget(scenario, kind, index):
+    hero = scenario.hero
+    hero.actions_remaining = 0
+    hero.bonus_actions_remaining = 2
+    hero.attacks_per_action = 3
+    hero.actor_actions[index]['action_cost'] = 'bonus_action'
+    action_id = available_combat_actions(hero)[index].action_id
+    for remaining in (1, 0):
+        result = execute(scenario, kind, action_id=action_id)
+        assert result.accepted, result.reason
+        assert hero.bonus_actions_remaining == remaining
+        assert hero.actions_remaining == hero.attacks_used_this_action == 0
+        assert scenario.state.action_log[-1].action_cost == 'bonus_action'
+
+    result = execute(scenario, kind, action_id=action_id)
+    assert not result.accepted and result.reason == 'No bonus action remaining'
+    current = CombatEngine.get_state('authority')
+    assert current is not None
+    assert next(actor for actor in current.combatants if actor.entity_id == 'enemy').hp == 8
+
+
+def test_bonus_action_attack_cannot_be_used_for_an_opportunity_attack(scenario):
+    scenario.hero.actor_actions[0]['action_cost'] = 'bonus_action'
+    action = available_combat_actions(scenario.hero)[0]
+    assert not eligible_triggers(scenario.state, scenario.table, scenario.enemy, [(150, 100), (220, 100)])
+
+    result = execute(scenario, context=replace(scenario.context, role='owner'),
+                     type='resolve_opportunity_attack', action_id=action.action_id)
+
+    assert not result.accepted and 'melee attack that uses an action' in result.reason
+    assert scenario.hero.reactions_remaining == scenario.hero.bonus_actions_remaining == 1
 
 
 @pytest.mark.parametrize('kind', ['attack', 'cast_spell'])

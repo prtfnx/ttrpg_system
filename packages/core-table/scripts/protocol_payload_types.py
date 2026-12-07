@@ -13,6 +13,7 @@ COMBAT_PAYLOADS = {
     "attack_preview_result": "attackPreviewResultData",
     "ai_action": "AISuggestionRequest",
     "ai_suggestion": "aiSuggestionData",
+    "cover_zones_sync": "coverZonesSyncData",
     "action_result": "actionResultData",
     "action_rejected": "actionRejectedData",
 }

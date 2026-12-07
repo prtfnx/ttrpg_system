@@ -87,6 +87,10 @@ export type CombatReceiptProbe = {
   "sequence_id": number;
 };
 
+export type CoverZonesSyncRequest = {
+  "table_id": string;
+};
+
 export type DMOverrideType = "set_hp" | "set_temp_hp" | "apply_damage" | "apply_healing" | "grant_resource" | "add_condition" | "remove_condition" | "set_damage_traits" | "set_surprised" | "configure_ai" | "restore_spell_slot";
 
 export type DMResourceType = "action" | "bonus_action" | "reaction" | "movement";
@@ -158,6 +162,14 @@ export type AvailableCombatActionWire = {
   "max_targets": number;
   "action_cost"?: "action" | "bonus_action";
   "action_id": string;
+};
+
+export type CircleCoverZoneWire = {
+  "zone_id": string;
+  "shape_type": "circle";
+  "coords": Array<number>;
+  "cover_tier": "half" | "three_quarters" | "full";
+  "label": string;
 };
 
 export type CombatConditionWire = {
@@ -294,6 +306,30 @@ export type CombatantWire = {
   "available_actions"?: Array<AvailableCombatActionWire>;
 };
 
+export type CoverZoneWire = RectCoverZoneWire | CircleCoverZoneWire | PolygonCoverZoneWire;
+
+export type CoverZonesSyncData = CoverZonesSyncRequest | CoverZonesSyncResult;
+
+export type CoverZonesSyncResult = {
+  "zones": Array<CoverZoneWire>;
+};
+
+export type PolygonCoverZoneWire = {
+  "zone_id": string;
+  "shape_type": "polygon";
+  "coords": Array<Array<number>>;
+  "cover_tier": "half" | "three_quarters" | "full";
+  "label": string;
+};
+
+export type RectCoverZoneWire = {
+  "zone_id": string;
+  "shape_type": "rect";
+  "coords": Array<number>;
+  "cover_tier": "half" | "three_quarters" | "full";
+  "label": string;
+};
+
 export interface CombatPayloads {
   "combat_command": CombatCommandEnvelope;
   "combat_state_request": CombatStateRequestData;
@@ -302,6 +338,7 @@ export interface CombatPayloads {
   "attack_preview_result": AttackPreviewResultData;
   "ai_action": AISuggestionRequest;
   "ai_suggestion": AiSuggestionData;
+  "cover_zones_sync": CoverZonesSyncData;
   "action_result": ActionResultData;
   "action_rejected": ActionRejectedData;
 }

@@ -425,6 +425,224 @@
     }
   },
   "$defs": {
+    "CoverZonesSyncRequest": {
+      "additionalProperties": false,
+      "properties": {
+        "table_id": {
+          "maxLength": 96,
+          "minLength": 1,
+          "title": "Table Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "table_id"
+      ],
+      "title": "CoverZonesSyncRequest",
+      "type": "object"
+    },
+    "coverZonesSyncData": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/CoverZonesSyncRequest"
+        },
+        {
+          "$ref": "#/$defs/coverZonesSyncResult"
+        }
+      ]
+    },
+    "coverZonesSyncResult": {
+      "type": "object",
+      "required": [
+        "zones"
+      ],
+      "properties": {
+        "zones": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/coverZoneWire"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "coverZoneWire": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/rectCoverZoneWire"
+        },
+        {
+          "$ref": "#/$defs/circleCoverZoneWire"
+        },
+        {
+          "$ref": "#/$defs/polygonCoverZoneWire"
+        }
+      ]
+    },
+    "rectCoverZoneWire": {
+      "type": "object",
+      "required": [
+        "zone_id",
+        "shape_type",
+        "coords",
+        "cover_tier",
+        "label"
+      ],
+      "properties": {
+        "zone_id": {
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "shape_type": {
+          "const": "rect"
+        },
+        "coords": {
+          "type": "array",
+          "minItems": 4,
+          "maxItems": 4,
+          "prefixItems": [
+            {
+              "type": "number",
+              "minimum": -1000000,
+              "maximum": 1000000
+            },
+            {
+              "type": "number",
+              "minimum": -1000000,
+              "maximum": 1000000
+            },
+            {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "maximum": 1000000
+            },
+            {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "maximum": 1000000
+            }
+          ],
+          "items": {
+            "type": "number",
+            "minimum": -1000000,
+            "maximum": 1000000
+          }
+        },
+        "cover_tier": {
+          "enum": [
+            "half",
+            "three_quarters",
+            "full"
+          ]
+        },
+        "label": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "circleCoverZoneWire": {
+      "type": "object",
+      "required": [
+        "zone_id",
+        "shape_type",
+        "coords",
+        "cover_tier",
+        "label"
+      ],
+      "properties": {
+        "zone_id": {
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "shape_type": {
+          "const": "circle"
+        },
+        "coords": {
+          "type": "array",
+          "minItems": 3,
+          "maxItems": 3,
+          "prefixItems": [
+            {
+              "type": "number",
+              "minimum": -1000000,
+              "maximum": 1000000
+            },
+            {
+              "type": "number",
+              "minimum": -1000000,
+              "maximum": 1000000
+            },
+            {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "maximum": 1000000
+            }
+          ],
+          "items": {
+            "type": "number",
+            "minimum": -1000000,
+            "maximum": 1000000
+          }
+        },
+        "cover_tier": {
+          "enum": [
+            "half",
+            "three_quarters",
+            "full"
+          ]
+        },
+        "label": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "polygonCoverZoneWire": {
+      "type": "object",
+      "required": [
+        "zone_id",
+        "shape_type",
+        "coords",
+        "cover_tier",
+        "label"
+      ],
+      "properties": {
+        "zone_id": {
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "shape_type": {
+          "const": "polygon"
+        },
+        "coords": {
+          "type": "array",
+          "minItems": 3,
+          "maxItems": 1000,
+          "items": {
+            "type": "array",
+            "minItems": 2,
+            "maxItems": 2,
+            "items": {
+              "type": "number",
+              "minimum": -1000000,
+              "maximum": 1000000
+            }
+          }
+        },
+        "cover_tier": {
+          "enum": [
+            "half",
+            "three_quarters",
+            "full"
+          ]
+        },
+        "label": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
     "AISuggestionRequest": {
       "additionalProperties": false,
       "properties": {
@@ -4307,6 +4525,28 @@
     }
   },
   "allOf": [
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "cover_zones_sync"
+          }
+        },
+        "required": [
+          "type"
+        ]
+      },
+      "then": {
+        "properties": {
+          "data": {
+            "$ref": "#/$defs/coverZonesSyncData"
+          }
+        },
+        "required": [
+          "data"
+        ]
+      }
+    },
     {
       "if": {
         "properties": {

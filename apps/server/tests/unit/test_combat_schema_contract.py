@@ -10,13 +10,15 @@ from pydantic import ValidationError
 from service.combat_actions import CombatActionDefinition, available_combat_actions
 from service.combat_command_service import CombatCommandEnvelope
 from service.combat_state_presenter import CombatStatePresenter
-from service.protocol.combat import AISuggestionRequest, AttackPreviewRequest, CombatReceiptProbe
+from service.protocol.combat import AISuggestionRequest, AttackPreviewRequest, CombatReceiptProbe, CoverZonesSyncRequest
 from tests.unit.test_combat_reactions import game as game
 
 SCHEMA = Path(__file__).resolve().parents[4] / "packages/core-table/protocol/message.schema.json"
 
 
-@pytest.mark.parametrize("model", [CombatCommandEnvelope, CombatReceiptProbe, AttackPreviewRequest, AISuggestionRequest])
+@pytest.mark.parametrize("model", [
+    CombatCommandEnvelope, CombatReceiptProbe, AttackPreviewRequest, AISuggestionRequest, CoverZonesSyncRequest,
+])
 def test_canonical_combat_request_definitions_match_their_domain_models(model):
     canonical = json.loads(SCHEMA.read_text(encoding="utf-8"))["$defs"]
     expected = model.model_json_schema()
@@ -54,6 +56,26 @@ def test_npc_suggestion_wire_enforces_request_and_decision_shapes():
     result['data']['decision']['move_to'] = [10]
     with pytest.raises(ValueError, match='Invalid protocol message'):
         Message.from_dict(result)
+
+
+def test_cover_zone_sync_enforces_request_and_shape_specific_coordinates():
+    def wire(data):
+        return Message.from_dict({'type': 'cover_zones_sync', 'data': data})
+
+    assert wire({'table_id': 'arena'})
+    assert wire({'zones': []})
+    zone = {'zone_id': 'circle', 'shape_type': 'circle', 'coords': [-5, 10, 10], 'cover_tier': 'half', 'label': ''}
+    assert wire({'zones': [zone]})
+
+    for data in (
+        {'table_id': 7},
+        {'table_id': 'arena', 'zones': []},
+        {'zones': [{**zone, 'shape_type': 'rect'}]},
+        {'zones': [{**zone, 'coords': [0, 0, -10]}]},
+        {'zones': [{**zone, 'coords': [0, 0, '10']}]},
+    ):
+        with pytest.raises(ValueError, match='Invalid protocol message'):
+            wire(data)
 
 
 def test_available_action_schema_matches_serialized_structured_mechanics():

@@ -898,8 +898,7 @@ class TestCoverZoneSync:
     async def test_sync_returns_zones(self):
         proto = _ProtoStub(role="player")
         table = MagicMock()
-        zone = MagicMock()
-        zone.to_dict.return_value = {"zone_id": "z1"}
+        zone = CoverZone.from_dict({"zone_id": "z1", "shape_type": "circle", "coords": [-5, 10, 10]})
         table.cover_zones = [zone]
         proto.table_manager = MagicMock()
         proto.table_manager.tables_id = {"t1": table}
@@ -907,7 +906,18 @@ class TestCoverZoneSync:
             Message(MessageType.COVER_ZONES_SYNC, {"table_id": "t1"}), "c1"
         )
         assert resp.type == MessageType.COVER_ZONES_SYNC
-        assert len(resp.data["zones"]) == 1
+        assert resp.data == {"zones": [zone.to_dict()]}
+        assert Message.from_dict(resp.to_dict())
+
+    @pytest.mark.parametrize("data", [{"table_id": 1}, {"zones": []}, {"table_id": "t1", "unknown": True}])
+    async def test_sync_rejects_malformed_requests_before_lookup(self, data):
+        proto = _ProtoStub(role="player")
+        proto._get_table_by_id = MagicMock()
+
+        resp = await proto.handle_cover_zones_sync(Message(MessageType.COVER_ZONES_SYNC, data), "c1")
+
+        assert resp.type == MessageType.ERROR
+        proto._get_table_by_id.assert_not_called()
 
     async def test_sync_no_table_returns_empty_list(self):
         proto = _ProtoStub(role="player")

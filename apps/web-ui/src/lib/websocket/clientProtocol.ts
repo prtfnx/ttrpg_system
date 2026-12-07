@@ -640,9 +640,10 @@ export class WebClientProtocol {
 
     // Cover zones.
     this.registerHandler(MessageType.COVER_ZONES_SYNC, async (m) => {
+      const { data } = parseCombatMessage(m, MessageType.COVER_ZONES_SYNC);
+      if (!('zones' in data)) return;
       const { useCoverStore } = await import('@features/combat/stores/coverStore');
-      const d = m.data as { zones: import('@features/combat/stores/coverStore').CoverZone[] };
-      useCoverStore.getState().setZones(d?.zones ?? []);
+      useCoverStore.getState().setZones(data.zones);
     });
     // Opportunity attacks.
     this.registerHandler(MessageType.OPPORTUNITY_ATTACK_WARNING, async (m) => {
@@ -3437,7 +3438,7 @@ export class WebClientProtocol {
   // Cover zones.
 
   requestCoverZonesSync(tableId: string): void {
-    this.sendMessage(createMessage(MessageType.COVER_ZONES_SYNC, { table_id: tableId }));
+    this.sendMessage(createCombatMessage(MessageType.COVER_ZONES_SYNC, { table_id: tableId }));
   }
 
   addCoverZone(tableId: string, zone: Record<string, unknown>): void {

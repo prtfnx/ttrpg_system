@@ -1659,6 +1659,21 @@ describe('WebClientProtocol', () => {
       } finally { old.disconnect(); current.disconnect(); sessionStorage.clear(); }
     });
 
+    it('COVER_ZONES_SYNC replaces cover only for valid snapshots', async () => {
+      const p = makeProtocol();
+      const zone = { zone_id: 'z1', shape_type: 'circle', coords: [-10, 20, 5], cover_tier: 'half', label: '' };
+      useCoverStore.setState({ zones: [] });
+      await dispatch(p, 'cover_zones_sync', { zones: [zone] });
+      expect(useCoverStore.getState().zones).toEqual([zone]);
+
+      await dispatch(p, 'cover_zones_sync', { table_id: 'table-abc' });
+      await dispatch(p, 'cover_zones_sync', { zones: [{ ...zone, coords: [0, 0, -5] }] });
+      expect(useCoverStore.getState().zones).toEqual([zone]);
+
+      await dispatch(p, 'cover_zones_sync', { zones: [] });
+      expect(useCoverStore.getState().zones).toEqual([]);
+    });
+
     it('ACTION_RESULT applies accepted cover zone mutations to the cover store', async () => {
       const p = makeProtocol();
       const zone = {

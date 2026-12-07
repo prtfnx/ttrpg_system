@@ -41,6 +41,13 @@ The DM combat panel requests NPC advice with `ai_action`. The server returns
 `ai_suggestion` to the requester. The panel displays the latest matching reply
 while its encounter version is current. Suggestions leave combat state intact.
 
+A `cover_zones_sync` request carries a table ID and returns its saved cover
+zones, or an empty list if the table is unavailable. Requests and replies have
+distinct closed payloads. Each zone carries its shape, coordinates, cover tier,
+and label. Rectangle dimensions and circle radii must be positive. Cover edits
+validate geometry before saving, and table loads skip malformed legacy zones
+while retaining valid ones.
+
 The same generator now emits `apps/web-ui/src/lib/websocket/combat.generated.ts`.
 It follows canonical definitions to produce command types, outcome-specific
 receipts and a discriminated `CombatMessage` family. Use `createCombatMessage`

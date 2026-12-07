@@ -43,6 +43,12 @@ class AISuggestionRequest(BaseModel):
     combatant_id: str = Field(min_length=1, max_length=96)
 
 
+class CoverZonesSyncRequest(BaseModel):
+    model_config = ConfigDict(extra='forbid', strict=True)
+
+    table_id: str = Field(min_length=1, max_length=96)
+
+
 class AttackPreviewRequest(BaseModel):
     model_config = ConfigDict(extra='forbid', strict=True)
 
@@ -734,9 +740,11 @@ class _CombatMixin(_ProtocolBase):
         }
 
     async def handle_cover_zones_sync(self, msg: Message, client_id: str) -> Message:
-        d = msg.data or {}
-        table_id = str(d.get('table_id', ''))
-        table = self._get_table_by_id(table_id)
+        try:
+            request = CoverZonesSyncRequest.model_validate(msg.data)
+        except ValidationError:
+            return Message(MessageType.ERROR, {'error': 'Invalid cover zone sync request'})
+        table = self._get_table_by_id(request.table_id)
         zones = [z.to_dict() for z in getattr(table, 'cover_zones', [])] if table else []
         return Message(MessageType.COVER_ZONES_SYNC, {'zones': zones})
 

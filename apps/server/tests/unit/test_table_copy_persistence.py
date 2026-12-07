@@ -1,4 +1,5 @@
 import asyncio
+import json
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
@@ -36,6 +37,22 @@ def test_copy_allocates_identities_without_changing_shared_links_or_source():
     assert copied["cover_zones"][0]["zone_id"] != "original-zone"
     assert source["layers"]["tokens"]["1"]["sprite_id"] == "original"
     assert source["walls"][0]["wall_id"] == "original-wall"
+
+
+@pytest.mark.parametrize("corrupt_json", [False, True])
+def test_table_readback_recovers_from_malformed_cover(test_db, test_game_session, corrupt_json):
+    source = VirtualTable("Arena", 100, 100)
+    valid = {"zone_id": "cover", "shape_type": "circle", "coords": [-5, 10, 12]}
+    invalid = {"zone_id": "broken", "shape_type": "rect", "coords": [0, 0, "wide", 10]}
+    row = crud.save_table_to_db(test_db, source, test_game_session.id)
+    assert row is not None
+    row.cover_zones_json = "{" if corrupt_json else json.dumps([invalid, valid])
+    test_db.commit()
+
+    table, success = crud.load_table_from_db(test_db, str(source.table_id))
+
+    assert success and table is not None
+    assert table.cover_zones == ([] if corrupt_json else [CoverZone.from_dict(valid)])
 
 
 @pytest.mark.asyncio

@@ -145,8 +145,8 @@ reason.
 - table environment: `set_terrain`, `add_cover_zone`, `remove_cover_zone`;
 - audit recovery: `revert_action`.
 
-`AI_ACTION` remains a DM-only suggestion request. It does not mutate combat
-state and is intentionally outside `combat_command`.
+The DM combat panel uses `ai_action` to ask for advice for an eligible NPC.
+The matching `ai_suggestion` appears in the panel for DM review.
 
 `COVER_ZONES_SYNC` remains a read/sync message. Cover-zone writes use
 `combat_command`.
@@ -386,6 +386,9 @@ supported. Prepare terrain/cover before starting initiative; the DM panel
 explains the limitation and disables its Clear All control during combat.
 A pre-combat edit saves the table without a combat journal and restores its
 previous live environment values on a reported save failure.
+Cover coordinates are validated before the edit. Loading a table skips
+malformed cover entries so valid zones still apply. A corrupt cover JSON
+field is logged and treated as empty.
 
 Live terrain/cover editing and environment batches need shared acceptance and
 durable reconciliation across table and encounter changes.

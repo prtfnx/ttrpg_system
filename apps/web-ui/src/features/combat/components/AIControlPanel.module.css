@@ -40,14 +40,11 @@
   font-size: var(--text-2xs);
 }
 
-.toggle {
-  display: flex;
-  align-items: center;
-  gap: var(--space-0-75);
+.suggestion {
+  margin: 0;
   font-size: var(--text-2xs);
-  color: var(--text-secondary);
-  cursor: pointer;
-  white-space: nowrap;
+  color: var(--text-primary);
+  overflow-wrap: anywhere;
 }
 
 .actBtn {

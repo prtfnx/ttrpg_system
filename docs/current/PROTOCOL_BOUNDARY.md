@@ -21,7 +21,7 @@ It is message-based and should stay explicit.
 
 ## Combat payload contracts
 
-Combat-family source audit: 2026-12-04.
+Combat-family source audit: 2026-12-07.
 
 The canonical schema defines closed `combat_command`, `combat_state_request`,
 and `attack_preview` requests. It also validates `combat_state`, `action_result`,
@@ -36,6 +36,10 @@ acceptance remain in the server combat services.
 DM attack previews simulate a roll using the active encounter table, its sight
 geometry, and the current cover setting. The closed result includes the cover,
 effective AC, attack roll, and rolled damage.
+
+The DM combat panel requests NPC advice with `ai_action`. The server returns
+`ai_suggestion` to the requester. The panel displays the latest matching reply
+while its encounter version is current. Suggestions leave combat state intact.
 
 The same generator now emits `apps/web-ui/src/lib/websocket/combat.generated.ts`.
 It follows canonical definitions to produce command types, outcome-specific

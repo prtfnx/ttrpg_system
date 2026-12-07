@@ -6,6 +6,7 @@ import { useMemo, useState } from 'react';
 import { useCombatCommands, type CombatantReferenceInput } from '../hooks/useCombatCommands';
 import { useCombatStore } from '../stores/combatStore';
 import styles from './DMCombatPanel.module.css';
+import { AIControlPanel } from './AIControlPanel';
 import { DMResourcePanel } from './DMResourcePanel';
 
 type SpriteWithServerFields = Sprite & {
@@ -389,6 +390,7 @@ export function DMCombatPanel({ onCancelSetup }: { onCancelSetup?: () => void } 
         combatantId={selectedId}
         spellSlotLevels={Object.keys(selectedCombatant?.spell_slots_max ?? {}).map(Number)}
       />
+      <AIControlPanel key={combat.combat_id} />
 
       <div className={styles.section}>
         <label className={styles.label} htmlFor="combat-condition">Add Condition</label>

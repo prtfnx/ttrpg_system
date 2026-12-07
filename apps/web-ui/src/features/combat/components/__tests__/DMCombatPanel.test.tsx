@@ -147,7 +147,13 @@ const mockCombat = {
 };
 
 beforeEach(() => {
-  mockUseOptionalProtocol.mockReturnValue({ protocol: { sendMessage: mockSendMessage } });
+  mockUseOptionalProtocol.mockReturnValue({
+    protocol: {
+      sendMessage: mockSendMessage,
+      registerHandler: vi.fn(),
+      unregisterHandler: vi.fn(),
+    },
+  });
   // Set a default activeTableId
   useGameStore.setState({
     activeTableId: TABLE_ID,
@@ -243,6 +249,12 @@ describe('DMCombatPanel - active combat', () => {
     render(<DMCombatPanel />);
     expect(screen.getByRole('button', { name: /end combat/i })).toBeTruthy();
     expect(screen.getByRole('button', { name: /revert/i })).toBeTruthy();
+  });
+
+  it('offers action suggestions for NPCs in the DM panel', () => {
+    render(<DMCombatPanel />);
+    expect(screen.getByRole('button', { name: 'Suggest action for Goblin' })).toBeEnabled();
+    expect(screen.queryByRole('button', { name: 'Suggest action for Hero' })).toBeNull();
   });
 
   it('adds linked token characters from the current table as combatants', async () => {

@@ -425,6 +425,89 @@
     }
   },
   "$defs": {
+    "AISuggestionRequest": {
+      "additionalProperties": false,
+      "properties": {
+        "combatant_id": {
+          "maxLength": 96,
+          "minLength": 1,
+          "title": "Combatant Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "combatant_id"
+      ],
+      "title": "AISuggestionRequest",
+      "type": "object"
+    },
+    "aiSuggestionData": {
+      "type": "object",
+      "properties": {
+        "combatant_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 96
+        },
+        "decision": {
+          "type": "object",
+          "properties": {
+            "action_type": {
+              "enum": [
+                "attack",
+                "move",
+                "flee",
+                "heal",
+                "dodge",
+                "skip"
+              ]
+            },
+            "target_id": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 96
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "move_to": {
+              "anyOf": [
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "number"
+                  },
+                  "minItems": 2,
+                  "maxItems": 2
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "reasoning": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "action_type",
+            "target_id",
+            "move_to",
+            "reasoning"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "combatant_id",
+        "decision"
+      ],
+      "additionalProperties": false
+    },
     "AttackPreviewRequest": {
       "additionalProperties": false,
       "properties": {
@@ -4224,6 +4307,50 @@
     }
   },
   "allOf": [
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "ai_action"
+          }
+        },
+        "required": [
+          "type"
+        ]
+      },
+      "then": {
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/$defs/AISuggestionRequest"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "ai_suggestion"
+          }
+        },
+        "required": [
+          "type"
+        ]
+      },
+      "then": {
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/$defs/aiSuggestionData"
+          }
+        }
+      }
+    },
     {
       "if": {
         "properties": {

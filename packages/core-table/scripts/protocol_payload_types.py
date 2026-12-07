@@ -11,6 +11,8 @@ COMBAT_PAYLOADS = {
     "combat_state": "combatStateData",
     "attack_preview": "AttackPreviewRequest",
     "attack_preview_result": "attackPreviewResultData",
+    "ai_action": "AISuggestionRequest",
+    "ai_suggestion": "aiSuggestionData",
     "action_result": "actionResultData",
     "action_rejected": "actionRejectedData",
 }

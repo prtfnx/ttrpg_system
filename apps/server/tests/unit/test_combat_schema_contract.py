@@ -10,13 +10,13 @@ from pydantic import ValidationError
 from service.combat_actions import CombatActionDefinition, available_combat_actions
 from service.combat_command_service import CombatCommandEnvelope
 from service.combat_state_presenter import CombatStatePresenter
-from service.protocol.combat import AttackPreviewRequest, CombatReceiptProbe
+from service.protocol.combat import AISuggestionRequest, AttackPreviewRequest, CombatReceiptProbe
 from tests.unit.test_combat_reactions import game as game
 
 SCHEMA = Path(__file__).resolve().parents[4] / "packages/core-table/protocol/message.schema.json"
 
 
-@pytest.mark.parametrize("model", [CombatCommandEnvelope, CombatReceiptProbe, AttackPreviewRequest])
+@pytest.mark.parametrize("model", [CombatCommandEnvelope, CombatReceiptProbe, AttackPreviewRequest, AISuggestionRequest])
 def test_canonical_combat_request_definitions_match_their_domain_models(model):
     canonical = json.loads(SCHEMA.read_text(encoding="utf-8"))["$defs"]
     expected = model.model_json_schema()
@@ -40,6 +40,20 @@ def test_attack_preview_wire_enforces_closed_requests_and_complete_results():
         Message.from_dict({'type': 'attack_preview', 'data': {**request, 'attack_bonus': '4'}})
     with pytest.raises(ValueError, match='Invalid protocol message'):
         Message.from_dict({'type': 'attack_preview_result', 'data': {**result, 'cover': 'unknown'}})
+
+
+def test_npc_suggestion_wire_enforces_request_and_decision_shapes():
+    request = {'type': 'ai_action', 'data': {'combatant_id': 'npc'}}
+    result = {'type': 'ai_suggestion', 'data': {'combatant_id': 'npc', 'decision': {
+        'action_type': 'attack', 'target_id': 'target', 'move_to': None, 'reasoning': 'Attacking the guard',
+    }}}
+    assert Message.from_dict(request)
+    assert Message.from_dict(result)
+    with pytest.raises(ValueError, match='Invalid protocol message'):
+        Message.from_dict({'type': 'ai_action', 'data': {**request['data'], 'behavior': 'tactical'}})
+    result['data']['decision']['move_to'] = [10]
+    with pytest.raises(ValueError, match='Invalid protocol message'):
+        Message.from_dict(result)
 
 
 def test_available_action_schema_matches_serialized_structured_mechanics():

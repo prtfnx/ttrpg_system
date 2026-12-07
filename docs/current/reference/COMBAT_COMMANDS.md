@@ -5,7 +5,7 @@ Audience: contributors changing combat mutations or combat UI send paths.
 Status: partial. This page catalogs the current command model and command
 types. Use source code for exact payload validation.
 
-Last source audit: 2026-12-04
+Last source audit: 2026-12-07
 
 ## Source of truth
 
@@ -440,7 +440,8 @@ units converted to feet and token positions, with no extra range allowance.
 **Enforce range** and **Enforce cover** use the current session rules. Turning
 range off skips the distance limit for attacks and spells. Opportunity attacks
 still require melee reach, and every action still checks target eligibility and
-line of sight. When cover is off, cover zones are ignored by attack rolls, spell
+line of sight. Session Rules retains the legacy sight setting in saved data.
+Attack and preview commands always check sightlines. When cover is off, cover zones are ignored by attack rolls, spell
 attack rolls, and the DM attack preview. Sight still checks shared obstacle
 boundaries, including transformed rectangles, ellipses, closed polygons and
 world-space lines. Player vision receives these boundaries separately from

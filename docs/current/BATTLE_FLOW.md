@@ -1,6 +1,6 @@
 # Battle flow
 
-Last source audit: 2026-12-04
+Last source audit: 2026-12-07
 
 Battle flow is command-oriented now. React can help the user plan a turn, and
 Rust/WASM can draw previews, but the server is the only place that accepts
@@ -333,24 +333,21 @@ The server records:
 - a journal row in `combat_actions`.
 
 The current encounter snapshot is updated after each accepted command. This
-allows mid-round restore and durable DM revert. Persistence failure restores
-the in-memory combat snapshot and attempts compensating token moves before
-returning rejection. Token/table saves and the encounter journal are separate
-transactions; a failed compensation is not an atomic durable rollback.
-
-TODO: a shared table/combat transaction and durable outcome reconciliation for
-required mixed effects. Until then, do not promise complete rollback of every
-accepted/rejected batch across all persisted resources.
+allows mid-round restore and durable DM revert. For authenticated movement,
+token positions, the journal entry, and the encounter snapshot commit together.
+A known persistence failure restores the previous live state. An uncertain
+commit quarantines further mutations until durable receipt reconciliation.
+Legacy direct callers that supply a movement callback own its persistence.
 
 Synchronous combat database work runs in worker threads while the per-session
 mutation lock remains held. This includes duplicate-command lookup, accepted
 journal/snapshot persistence, restart restore, linked-character lookup during
 combatant construction, session-rule loading during movement validation, and
 pre-combat terrain/cover table saves. Combat journal workers use their own
-ORM sessions. The environment save callback still reads a live table through
-`TableManager.save_table`; it is not the detached async snapshot path.
-State-version application, restoration, and broadcasts remain on the
-serialized event-loop task.
+ORM sessions. Table saves capture a detached snapshot on the event loop and
+write it using a worker-owned ORM session under the table's save lock.
+State-version application, restoration, and broadcasts remain on the serialized
+event-loop task.
 
 
 
@@ -369,7 +366,6 @@ repeated cancellation. A command cancelled before acquiring session ownership
 does not execute. Transport cancellation may still lose its requester receipt;
 reconciliation must inspect the durable outcome instead of assuming rejection.
 
-TODO: detached environment-save inputs and a shared table/combat transaction.
 Synchronous join/choice-encounter and permission lookup paths can still block
 the event loop; worker coverage is not universal. Wall writes already use
 worker-owned transactions before publication.
@@ -391,10 +387,10 @@ explains the limitation and disables its Clear All control during combat.
 A pre-combat edit saves the table without a combat journal and restores its
 previous live environment values on a reported save failure.
 
-TODO: transactional live terrain/cover editing and environment batches. This
-restriction prevents the known partial-write cases; it does not establish
-atomicity for all other combat/table effects. `test_combat_command_service.py`
-and `DMCombatPanel.test.tsx` cover the restriction.
+Live terrain/cover editing and environment batches need shared acceptance and
+durable reconciliation across table and encounter changes.
+`test_combat_command_service.py` and `DMCombatPanel.test.tsx` cover the current
+restriction.
 
 ## Rust/WASM role
 

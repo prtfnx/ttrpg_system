@@ -97,7 +97,6 @@ export function SessionRulesTab() {
         <Toggle label="Walls block movement" field="walls_block_movement" draft={draft} update={update} />
         <Toggle label="Obstacles block movement" field="obstacles_block_movement" draft={draft} update={update} />
         <Toggle label="Enforce movement speed" field="enforce_movement_speed" draft={draft} update={update} />
-        <Toggle label="Enforce line of sight" field="enforce_line_of_sight" draft={draft} update={update} />
         <Select
           label="Move sprites outside the table"
           field="out_of_bounds_movement"

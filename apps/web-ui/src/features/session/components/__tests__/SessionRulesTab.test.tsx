@@ -83,13 +83,14 @@ describe('SessionRulesTab', () => {
     vi.spyOn(showToast, 'warning').mockImplementation(() => undefined);
     vi.spyOn(showToast, 'error').mockImplementation(() => undefined);
     useSessionRulesStore.setState({
-      rules: { session_id: 'test', ...DEFAULT_RULES, default_movement_speed: 60 },
+      rules: { session_id: 'test', ...DEFAULT_RULES, default_movement_speed: 60, enforce_line_of_sight: false },
       draft: { out_of_bounds_movement: 'none' }, isDirty: true,
     });
     render(<SessionRulesTab />);
+    expect(screen.queryByLabelText('Enforce line of sight')).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /save/i }));
     expect(send.mock.calls[0][0].data?.rules).toMatchObject({
-      out_of_bounds_movement: 'none', default_movement_speed: 60,
+      out_of_bounds_movement: 'none', default_movement_speed: 60, enforce_line_of_sight: false,
     });
     expect(useSessionRulesStore.getState().draft).toEqual({ out_of_bounds_movement: 'none' });
     expect(useSessionRulesStore.getState().isDirty).toBe(true);

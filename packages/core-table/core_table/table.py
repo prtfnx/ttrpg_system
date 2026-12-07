@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from typing import Any, Dict, List, Optional, Tuple
 
 from .entities import Wall
-from .shape_geometry import normalize_world_vertices
+from .shape_geometry import is_world_coordinate, normalize_world_vertices
 
 logger = logging.getLogger(__name__)
 
@@ -75,9 +75,52 @@ class CoverZone:
                 'coords': self.coords, 'cover_tier': self.cover_tier, 'label': self.label}
 
     @classmethod
-    def from_dict(cls, d: dict) -> 'CoverZone':
-        return cls(zone_id=d['zone_id'], shape_type=d['shape_type'], coords=d['coords'],
-                   cover_tier=d.get('cover_tier', 'half'), label=d.get('label', ''))
+    def from_dict(cls, data: object) -> 'CoverZone':
+        if not isinstance(data, dict):
+            raise ValueError('Expected a cover zone object')
+        zone_id = data.get('zone_id')
+        if not isinstance(zone_id, str) or not zone_id.strip():
+            raise ValueError('Expected a nonempty zone ID')
+        cover_tier = data.get('cover_tier', 'half')
+        if cover_tier not in ('half', 'three_quarters', 'full'):
+            raise ValueError('Unknown cover tier')
+        label = data.get('label', '')
+        if not isinstance(label, str):
+            raise ValueError('Expected a text label')
+
+        shape_type = data.get('shape_type')
+        coords = data.get('coords')
+        if shape_type == 'polygon':
+            coords = normalize_world_vertices(coords, minimum=3)
+        elif shape_type in ('rect', 'circle'):
+            length = 4 if shape_type == 'rect' else 3
+            if not isinstance(coords, (list, tuple)) or len(coords) != length:
+                raise ValueError(f'Expected {length} coordinates for {shape_type}')
+            if not all(is_world_coordinate(value) for value in coords):
+                raise ValueError('Cover coordinates must be finite and bounded')
+            if any(value <= 0 for value in coords[2:]):
+                raise ValueError('Cover dimensions must be positive')
+            coords = list(coords)
+        else:
+            raise ValueError('Unknown cover shape')
+
+        return cls(zone_id=zone_id, shape_type=shape_type, coords=coords,
+                   cover_tier=cover_tier, label=label)
+
+    @classmethod
+    def from_list(cls, data: object) -> List['CoverZone']:
+        if not isinstance(data, list):
+            logger.warning('Ignoring malformed cover zone list')
+            return []
+        zones = []
+        for item in data:
+            try:
+                zones.append(cls.from_dict(item))
+            except ValueError:
+                continue
+        if len(zones) != len(data):
+            logger.warning('Skipped %d malformed cover zones', len(data) - len(zones))
+        return zones
 
 
 class Entity:
@@ -721,11 +764,7 @@ class VirtualTable:
             for cell in data.get('difficult_terrain_cells', [])
             if isinstance(cell, (list, tuple)) and len(cell) == 2
         }
-        self.cover_zones = [
-            CoverZone.from_dict(zone)
-            for zone in data.get('cover_zones', [])
-            if isinstance(zone, dict)
-        ]
+        self.cover_zones = CoverZone.from_list(data.get('cover_zones', []))
 
         logger.debug(f"Loaded table '{self.display_name}' with {len(self.entities)} entities and {len(self.fog_rectangles['hide'])} fog rectangles")
 

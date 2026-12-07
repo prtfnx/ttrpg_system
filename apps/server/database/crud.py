@@ -965,12 +965,12 @@ def load_table_from_db(db: Session, table_id: str):
                 if isinstance(cell, list) and len(cell) >= 2
             }
         if db_table.cover_zones_json:
-            zones = json.loads(db_table.cover_zones_json)
-            virtual_table.cover_zones = [
-                CoverZone.from_dict(zone)
-                for zone in zones
-                if isinstance(zone, dict)
-            ]
+            try:
+                zones = json.loads(db_table.cover_zones_json)
+            except json.JSONDecodeError:
+                logger.warning('Ignoring malformed cover zone JSON for table %s', table_id)
+            else:
+                virtual_table.cover_zones = CoverZone.from_list(zones)
 
         # Load entities
         db_entities = get_table_entities(db, db_table.id)

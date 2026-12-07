@@ -415,6 +415,38 @@ async def test_dm_adds_and_removes_cover_zone_through_commands():
     assert table.cover_zones == []
 
 
+async def test_invalid_cover_geometry_leaves_table_unmodified_and_unsaved():
+    CombatEngine._active.pop("cmd", None)
+    table = MagicMock()
+    original = [MagicMock(zone_id="z1")]
+    table.cover_zones = original
+    save_table = MagicMock()
+    service = CombatCommandService()
+    envelope = service.parse_envelope({
+        "sequence_id": 109,
+        "commands": [{
+            "type": "add_cover_zone",
+            "actor_id": "__dm__",
+            "table_id": "t1",
+            "zone": {"zone_id": "z1", "shape_type": "circle", "coords": [0, 0, "bad"]},
+        }],
+    })
+
+    result = await service.apply_async(envelope, CombatCommandContext(
+        session_code="cmd",
+        client_id="c1",
+        role="owner",
+        user_id=1,
+        table_lookup=lambda _: table,
+        save_table=save_table,
+    ))
+
+    assert result.accepted is False
+    assert result.reason == "Invalid cover zone: Cover coordinates must be finite and bounded"
+    assert table.cover_zones is original
+    save_table.assert_not_called()
+
+
 async def test_cover_zone_persistence_failure_rolls_back():
     CombatEngine._active.pop("cmd", None)
     existing = MagicMock()

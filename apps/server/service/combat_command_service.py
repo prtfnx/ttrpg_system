@@ -959,7 +959,10 @@ class CombatCommandService:
         if table is None:
             return {"error": "Table not found"}
         from core_table.table import CoverZone
-        zone = CoverZone.from_dict(command.zone)
+        try:
+            zone = CoverZone.from_dict(command.zone)
+        except ValueError as exc:
+            return {"error": f"Invalid cover zone: {exc}"}
         if not hasattr(table, "cover_zones"):
             table.cover_zones = []
         previous_zones = list(table.cover_zones)

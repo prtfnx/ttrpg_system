@@ -37,6 +37,12 @@ class CombatReceiptProbe(BaseModel):
     sequence_id: int = Field(ge=0, le=9_007_199_254_740_991)
 
 
+class AISuggestionRequest(BaseModel):
+    model_config = ConfigDict(extra='forbid', strict=True)
+
+    combatant_id: str = Field(min_length=1, max_length=96)
+
+
 class AttackPreviewRequest(BaseModel):
     model_config = ConfigDict(extra='forbid', strict=True)
 
@@ -312,25 +318,25 @@ class _CombatMixin(_ProtocolBase):
     async def handle_ai_action(self, msg: Message, client_id: str) -> Message:
         if not is_dm(self._get_client_role(client_id)):
             return Message(MessageType.ERROR, {'error': 'DMs only'})
-        d = msg.data or {}
-        combatant_id = d.get('combatant_id')
-        if not combatant_id:
-            return Message(MessageType.ERROR, {'error': 'combatant_id required'})
+        try:
+            request = AISuggestionRequest.model_validate(msg.data)
+        except ValidationError:
+            return Message(MessageType.ERROR, {'error': 'Invalid NPC suggestion request'})
         from service.combat_engine import CombatEngine
         from service.npc_ai import NPCAIEngine
         session_code = self._get_session_code()
         state = CombatEngine.get_state(session_code)
         if not state:
             return Message(MessageType.ERROR, {'error': 'No active combat'})
-        combatant = next((c for c in state.combatants if c.combatant_id == combatant_id), None)
-        if not combatant:
-            return Message(MessageType.ERROR, {'error': 'Combatant not found'})
+        combatant = next((c for c in state.combatants if c.combatant_id == request.combatant_id), None)
+        if combatant is None or not combatant.is_npc or not combatant.can_take_action():
+            return Message(MessageType.ERROR, {'error': 'An eligible NPC is required'})
         decision = NPCAIEngine.decide_action(combatant, state, combatant.ai_behavior)
-        resp = Message(MessageType.AI_SUGGESTION, {'combatant_id': combatant_id, 'decision': {
+        return Message(MessageType.AI_SUGGESTION, {'combatant_id': combatant.combatant_id, 'decision': {
             'action_type': decision.action_type, 'target_id': decision.target_id,
-            'move_to': decision.move_to, 'reasoning': decision.reasoning,
+            'move_to': list(decision.move_to) if decision.move_to is not None else None,
+            'reasoning': decision.reasoning,
         }})
-        return resp
 
     async def _persist_table_state_async(self, table_id: str, msg: Message) -> str | None:
         session_id = self._get_session_id(msg)

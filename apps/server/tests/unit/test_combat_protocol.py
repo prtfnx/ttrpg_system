@@ -9,6 +9,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+from core_table.combat import Combatant
 from core_table.conditions import ActiveCondition, ConditionType
 from core_table.dice import DiceEngine, DiceRollResult
 from core_table.protocol import Message, MessageType
@@ -841,10 +842,7 @@ class TestAiAction:
         mock_engine,
         mock_ai_engine,
     ):
-        combatant = SimpleNamespace(
-            combatant_id="npc-1",
-            ai_behavior="tactical",
-        )
+        combatant = Combatant("npc-1", "sprite-npc", is_npc=True, hp=10, max_hp=10)
         state = _combat_state()
         state.combatants = [combatant]
         mock_engine.get_state.return_value = state
@@ -866,8 +864,29 @@ class TestAiAction:
 
         assert response.type == MessageType.AI_SUGGESTION
         assert response.data["decision"]["reasoning"] == "Lowest armor class"
+        assert Message.from_dict(response.to_dict())
         assert proto.sent == []
         assert proto.broadcasts == []
+
+    @pytest.mark.parametrize('role,payload,actor,expected', [
+        ('player', {'combatant_id': 'actor'}, {'is_npc': True, 'hp': 10}, 'DMs only'),
+        ('owner', {'combatant_id': 5}, {'is_npc': True, 'hp': 10}, 'Invalid NPC suggestion request'),
+        ('owner', {'combatant_id': 'actor', 'behavior': 'aggressive'}, {'is_npc': True, 'hp': 10}, 'Invalid NPC suggestion request'),
+        ('owner', {'combatant_id': 'actor'}, {'is_npc': False, 'hp': 10}, 'An eligible NPC is required'),
+        ('owner', {'combatant_id': 'actor'}, {'is_npc': True, 'hp': 0}, 'An eligible NPC is required'),
+    ])
+    async def test_ai_suggestions_require_valid_input_and_an_eligible_npc(self, monkeypatch, role, payload, actor, expected):
+        state = _combat_state()
+        state.combatants = [Combatant('actor', 'sprite', **actor)]
+        monkeypatch.setattr(CombatEngine, 'get_state', lambda _code: state)
+        proto = _ProtoStub(role=role)
+
+        with patch('service.npc_ai.NPCAIEngine.decide_action') as decide:
+            response = await proto.handle_ai_action(Message(MessageType.AI_ACTION, payload), 'c1')
+
+        assert response.type == MessageType.ERROR
+        assert response.data['error'] == expected
+        decide.assert_not_called()
 
 
 # ---------------------------------------------------------------------------

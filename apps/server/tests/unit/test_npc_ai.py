@@ -59,7 +59,16 @@ def test_berserker_attacks_when_bloodied():
     npc, player, state = make_combat_with_npc()
     npc.hp = 3  # below 50%
     decision = ai.decide_action(npc, state, 'berserker')
-    assert decision.action_type in ('attack', 'move', 'skip')
+    assert (decision.action_type, decision.target_id) == ('attack', player.combatant_id)
+
+
+def test_berserker_skips_without_an_enemy():
+    npc, player, state = make_combat_with_npc()
+    player.is_defeated = True
+
+    decision = ai.decide_action(npc, state, 'berserker')
+
+    assert (decision.action_type, decision.target_id) == ('skip', None)
 
 
 def test_defensive_no_enemies():

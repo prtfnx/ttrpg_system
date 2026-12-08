@@ -11,6 +11,7 @@ from service import combat_persistence_service as persistence_module
 from service.combat_engine import CombatEngine
 from service.combat_environment import CombatEnvironmentDraft, stage_combat_environment
 from tests.unit.test_combat_movement_transaction import game as game
+from tests.unit.test_combat_movement_transaction import lose_commit_response
 
 
 def test_environment_draft_writes_and_publishes_only_its_fields(game):
@@ -157,3 +158,39 @@ async def test_environment_edit_waits_for_pending_reaction(game):
     state = CombatEngine.get_state(game.code)
     assert state is not None and state.pending_movement == game.state.pending_movement
     assert game.table.difficult_terrain_cells == set()
+
+
+@pytest.mark.parametrize("committed", [False, True])
+@pytest.mark.parametrize("edit", ["terrain", "cover"])
+async def test_environment_recovery_publishes_only_proven_commit(game, monkeypatch, committed, edit):
+    resolve = lose_commit_response(game, monkeypatch, committed=committed, unavailable=True)
+    zone = {"zone_id": "crate", "shape_type": "rect", "coords": [100, 50, 20, 40]}
+    command = terrain(game) if edit == "terrain" else {
+        "type": "add_cover_zone", "actor_id": "__dm__", "table_id": game.state.table_id, "zone": zone,
+    }
+    unknown = await game.command([command])
+    assert unknown.type == MessageType.ERROR and unknown.data["outcome"] == "unknown"
+    assert game.proto._has_pending_combat()
+    assert game.table.difficult_terrain_cells == set() and game.table.cover_zones == []
+
+    monkeypatch.setattr(game.proto.combat_persistence_service, "_resolve_commit", resolve)
+    await game.proto.handle_client(Message(MessageType.COMBAT_STATE_REQUEST, {}), "dm")
+    assert not game.proto._has_pending_combat()
+    assert game.table.difficult_terrain_cells == ({(3, 2)} if committed and edit == "terrain" else set())
+    assert game.table.cover_zones == ([CoverZone.from_dict(zone)] if committed and edit == "cover" else [])
+
+    expected = MessageType.ACTION_RESULT if committed else MessageType.ACTION_REJECTED
+    receipt = next(message for message, _ in game.delivered
+                   if message.type == expected and message.data.get("sequence_id") == 2)
+    assert receipt.data["resync_required"]
+    assert Message.from_dict(receipt.to_dict())
+    if committed and edit == "terrain":
+        geometry = receipt.data["applied"][0]["result"]["occlusion_geometry"]
+        assert geometry["difficult_terrain_cells"] == [[3, 2]]
+
+    retry = await game.command([command])
+    assert retry.type == MessageType.ACTION_RESULT
+    assert bool(retry.data.get("duplicate")) is committed
+    with game.factory() as db:
+        assert db.query(models.CombatEncounter).one().state_version == 2
+        assert db.query(models.CombatActionJournal).count() == 2

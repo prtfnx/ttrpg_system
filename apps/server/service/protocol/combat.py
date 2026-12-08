@@ -14,7 +14,14 @@ from database.crud import get_game_mode, get_session_rules_json
 from database.database import SessionLocal
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 from service.combat_actions import DamageType
-from service.combat_command_service import CombatCommandContext, CombatCommandService, CombatCommandType
+from service.combat_command_service import (
+    TABLE_ENVIRONMENT_COMMANDS,
+    CombatCommandContext,
+    CombatCommandResult,
+    CombatCommandService,
+    CombatCommandType,
+)
+from service.combat_environment import CombatEnvironmentDraft
 from service.combat_geometry import combat_token_position, feet_per_pixel, has_clear_sight
 from service.combat_movement import CombatMovementDraft
 from service.combat_persistence_service import CombatCommitOutcomeUnknown, CombatPersistenceService
@@ -103,8 +110,9 @@ class _CombatMixin(_ProtocolBase):
         committed = resolved.committed
         snapshot = attempt.state_after if committed is not None else attempt.state_before
         state = CombatState.from_dict(snapshot) if snapshot else None
-        if committed is not None and attempt.movements:
-            table_id = attempt.movements[0].table_id
+        environment = attempt.environment
+        if committed is not None and (attempt.movements or environment is not None):
+            table_id = environment.table_id if environment is not None else attempt.movements[0].table_id
             async with self.table_manager.table_write_lock(table_id):
                 table = self._get_table_by_id(table_id)
                 if table is None:
@@ -113,6 +121,8 @@ class _CombatMixin(_ProtocolBase):
                 # live positions. Reapply the original committed route once.
                 for move in attempt.movements:
                     table.move_entity(move.entity_id, move.after, allow_out_of_bounds=True)
+                if environment is not None:
+                    environment.publish(table)
         if state is None or snapshot.get("phase") == "ended":
             CombatEngine._active.pop(code, None)
         else:
@@ -123,7 +133,7 @@ class _CombatMixin(_ProtocolBase):
                 await self._publish_combat_movements(state, attempt.movements)
             except Exception:
                 logger.exception('Recovered combat movement publication failed')
-        context = dict(committed.result) if committed is not None else {
+        context = self._attach_terrain_snapshot(committed.result) if committed is not None else {
             "accepted": False, "sequence_id": attempt.sequence_id, "applied": [],
             "reason": "Combat command did not commit",
         }
@@ -421,23 +431,17 @@ class _CombatMixin(_ProtocolBase):
             return self._combat_uncertain_response(envelope.sequence_id)
         response_type = MessageType.ACTION_RESULT if result.accepted else MessageType.ACTION_REJECTED
         if result.accepted:
-            for item in result.applied:
-                if item.get('action_type') == 'set_terrain':
-                    payload = item.get('result', {})
-                    table = self._get_table_by_id(payload.get('table_id'))
-                    if isinstance(table, VirtualTable):
-                        payload['occlusion_geometry'] = versioned_occlusion_snapshot(self, table)
             from service.combat_engine import CombatEngine
             state = CombatEngine.get_state(self._get_session_code())
             self._schedule_reaction_expiry()
-            context = result.to_dict()
+            context = self._attach_terrain_snapshot(result.to_dict())
             context.pop('combat', None)
             if state is None and result.combat is not None:
                 from core_table.combat import CombatState
 
                 state = CombatState.from_dict(result.combat)
             if state is None:
-                response = Message(response_type, result.to_dict())
+                response = Message(response_type, context)
                 for recipient_id in self._combat_client_ids():
                     if recipient_id == client_id:
                         continue
@@ -451,20 +455,48 @@ class _CombatMixin(_ProtocolBase):
             return await self._combat_state_message(CombatEngine.get_state(self._get_session_code()), response_type, client_id, result.to_dict())
         return Message(response_type, result.to_dict())
 
+    def _attach_terrain_snapshot(self, result: dict) -> dict:
+        """Enrich a receipt from installed geometry without changing its journal copy."""
+        context = dict(result)
+        for index, item in enumerate(result.get('applied', [])):
+            if item.get('action_type') != 'set_terrain':
+                continue
+            payload = item['result']
+            table = self._get_table_by_id(payload['table_id'])
+            if isinstance(table, VirtualTable):
+                geometry = versioned_occlusion_snapshot(self, table)
+                context['applied'] = list(result['applied'])
+                context['applied'][index] = {**item, 'result': {
+                    **payload, 'occlusion_geometry': geometry,
+                    'difficult_terrain': geometry['difficult_terrain_cells'],
+                }}
+            break  # Environment commands are accepted individually.
+        return context
+
     async def _apply_combat_envelope(self, service, envelope, msg, client_id, *, internal_expiry=False):
         from service.combat_engine import CombatEngine
 
-        if not any(command.type in {CombatCommandType.MOVE, CombatCommandType.RESOLVE_OPPORTUNITY_ATTACK,
-                                   CombatCommandType.EXPIRE_OPPORTUNITY_ATTACKS} for command in envelope.commands):
-            return await self._run_combat_envelope(service, envelope, msg, client_id, internal_expiry=internal_expiry)
         state = CombatEngine.get_state(self._get_session_code())
-        if state is None:
+        command_types = {command.type for command in envelope.commands}
+        edits_environment = bool(command_types & TABLE_ENVIRONMENT_COMMANDS)
+        if state is None or not (edits_environment or command_types & {
+            CombatCommandType.MOVE, CombatCommandType.RESOLVE_OPPORTUNITY_ATTACK,
+            CombatCommandType.EXPIRE_OPPORTUNITY_ATTACKS,
+        }):
+            return await self._run_combat_envelope(service, envelope, msg, client_id, internal_expiry=internal_expiry)
+        if edits_environment and (len(envelope.commands) != 1 or envelope.commands[0].table_id != state.table_id
+                                  or not is_dm(self._get_client_role(client_id))):
             return await self._run_combat_envelope(service, envelope, msg, client_id, internal_expiry=internal_expiry)
         async with self.table_manager.table_write_lock(state.table_id):
             table = self._get_table_by_id(state.table_id)
             if table is None:
-                from service.combat_command_service import CombatCommandResult
                 return CombatCommandResult(False, envelope.sequence_id, [], reason="Combat table not found")
+            if edits_environment:
+                environment = CombatEnvironmentDraft(table)
+                result = await self._run_combat_envelope(service, envelope, msg, client_id, environment=environment)
+                if result.accepted and not result.duplicate:
+                    environment.change().publish(table)
+                return result
             draft = CombatMovementDraft(table)
             result = await self._run_combat_envelope(service, envelope, msg, client_id, draft, internal_expiry=internal_expiry)
             if result.accepted and not result.duplicate:
@@ -502,8 +534,11 @@ class _CombatMixin(_ProtocolBase):
             self._rules_cache[session_code] = cached
         return cached[0]
 
-    async def _run_combat_envelope(self, service, envelope, msg, client_id, draft=None, *, internal_expiry=False):
+    async def _run_combat_envelope(self, service, envelope, msg, client_id, draft=None, *, internal_expiry=False,
+                                   environment=None):
         context = self._combat_command_context(msg, client_id, draft)
+        if environment is not None:
+            context = replace(context, environment_draft=environment)
         if internal_expiry:
             context = replace(context, internal_expiry=True, client_id='__reactions__', user_id=None)
         else:

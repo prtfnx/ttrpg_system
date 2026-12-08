@@ -15,6 +15,7 @@ from core_table.dice import validate_dice_formula
 from core_table.session_rules import TURN_RESOURCE_LIMIT_FIELDS, SessionRules, is_turn_resource_count
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 from service.combat_action_commands import apply_combat_action
+from service.combat_environment import CombatEnvironmentDraft
 from service.combat_movement import CombatMovementDraft
 from service.combat_persistence_service import CombatCommitOutcomeUnknown, CombatPersistenceService
 from service.combatant_factory import CombatantSourceError
@@ -72,6 +73,13 @@ class DMResourceType(str, Enum):
     BONUS_ACTION = "bonus_action"
     REACTION = "reaction"
     MOVEMENT = "movement"
+
+
+TABLE_ENVIRONMENT_COMMANDS = frozenset({
+    CombatCommandType.SET_TERRAIN,
+    CombatCommandType.ADD_COVER_ZONE,
+    CombatCommandType.REMOVE_COVER_ZONE,
+})
 
 
 class CombatCommand(BaseModel):
@@ -191,6 +199,7 @@ class CombatCommandContext:
     save_table: Optional[Callable[[str], str | None]] = None
     save_table_async: Callable[[str], Awaitable[str | None]] | None = None
     movement_draft: CombatMovementDraft | None = None
+    environment_draft: CombatEnvironmentDraft | None = None
     internal_expiry: bool = False
     reaction_authorized: bool = False
     resuming_movement: bool = False
@@ -396,28 +405,31 @@ class CombatCommandService:
                 "Combat lifecycle commands must be sent individually",
             )
 
-        table_environment_types = self._table_environment_types()
         state = self._engine.get_state(context.session_code)
         if envelope.combat_id is not None and (state is None or state.combat_id != envelope.combat_id):
             return self._reject(envelope.sequence_id, 0, 'Combat encounter changed; review the plan', {'code': 'combat_encounter_changed'})
         environment_index = next((
             idx for idx, command in enumerate(envelope.commands)
-            if command.type in table_environment_types
+            if command.type in TABLE_ENVIRONMENT_COMMANDS
         ), None)
         if environment_index is not None:
-            # Table saves and combat journals have independent commits. Until
-            # they share a transaction, allow only one pre-combat environment
-            # edit, rejecting unsupported envelopes before any side effect.
             if len(envelope.commands) != 1:
                 return self._reject(envelope.sequence_id, environment_index,
-                                    "Terrain and cover edits must be sent individually before combat")
+                                    "Terrain and cover edits must be sent individually")
+            if not is_dm(context.role):
+                return self._reject(envelope.sequence_id, environment_index, "DMs only")
             if state is not None:
-                return self._reject(envelope.sequence_id, environment_index,
-                                    "End combat before editing terrain or cover")
+                if envelope.commands[environment_index].table_id != state.table_id:
+                    return self._reject(envelope.sequence_id, environment_index,
+                                        "Terrain and cover edits must use the encounter table")
+                if (context.environment_draft is None or context.environment_draft.table_id != state.table_id
+                        or self._persistence is None):
+                    return self._reject(envelope.sequence_id, environment_index,
+                                        "Combat environment persistence unavailable")
         if (
             not state
             and envelope.commands[0].type != CombatCommandType.START_COMBAT
-            and envelope.commands[0].type not in table_environment_types
+            and envelope.commands[0].type not in TABLE_ENVIRONMENT_COMMANDS
         ):
             return self._reject(envelope.sequence_id, 0, "No active combat")
 
@@ -469,7 +481,7 @@ class CombatCommandService:
                     "actor_id": (
                         command_result.get("combatant_id")
                         or actor_id
-                        or command.actor_id
+                        or (command.actor_id if command.type not in TABLE_ENVIRONMENT_COMMANDS else None)
                     ),
                     "result": command_result,
                 })
@@ -477,7 +489,7 @@ class CombatCommandService:
                 if (
                     not state
                     and command.type != CombatCommandType.END_COMBAT
-                    and command.type not in table_environment_types
+                    and command.type not in TABLE_ENVIRONMENT_COMMANDS
                 ):
                     await self._restore_async(context, snapshot, move_undos)
                     return self._reject(envelope.sequence_id, idx, "Combat ended unexpectedly")
@@ -493,7 +505,7 @@ class CombatCommandService:
                     else command_result.get("combat")
                 ),
             )
-            if current is None and all(command.type in table_environment_types for command in envelope.commands):
+            if current is None and environment_index is not None:
                 return accepted_result
         except CombatCommitOutcomeUnknown:
             raise
@@ -540,7 +552,7 @@ class CombatCommandService:
             CombatCommandType.START_COMBAT,
             CombatCommandType.END_COMBAT,
             CombatCommandType.ADD_COMBATANT,
-            *self._table_environment_types(),
+            *TABLE_ENVIRONMENT_COMMANDS,
         }:
             return {"error": "Combat lifecycle commands require async application"}
         if state.pending_movement is not None and command.type in {
@@ -627,6 +639,8 @@ class CombatCommandService:
             return {"error": "Combat persistence unavailable"}
 
         last_action = self._persistence.last_action(state.combat_id)
+        if last_action is not None and last_action.command_type in TABLE_ENVIRONMENT_COMMANDS:
+            return {"error": "Use terrain or cover controls to reverse an environment edit"}
         if (
             last_action is None
             or last_action.command_type in {"dm_revert_action", "revert_action"}
@@ -918,24 +932,24 @@ class CombatCommandService:
     ) -> dict[str, Any]:
         if not command.table_id:
             return {"error": "table_id required"}
-        table = context.table_lookup(command.table_id)
+        if command.mode not in {"add", "remove", "clear"}:
+            return {"error": "Unknown terrain mode"}
+        if any(not isinstance(cell, (list, tuple)) or len(cell) != 2
+               or not all(type(value) is int and -(2**31) <= value < 2**31 for value in cell)
+               for cell in command.cells):
+            return {"error": "Invalid terrain cells"}
+        table = context.environment_draft or context.table_lookup(command.table_id)
         if table is None:
             return {"error": "Table not found"}
         if not hasattr(table, "difficult_terrain_cells"):
             table.difficult_terrain_cells = set()
         previous_cells = set(table.difficult_terrain_cells)
-        try:
-            if command.mode == "clear":
-                table.difficult_terrain_cells.clear()
-            elif command.mode == "remove":
-                for col, row in command.cells:
-                    table.difficult_terrain_cells.discard((col, row))
-            else:
-                for col, row in command.cells:
-                    table.difficult_terrain_cells.add((col, row))
-        except (TypeError, ValueError):
-            table.difficult_terrain_cells = previous_cells
-            return {"error": "Invalid terrain cells"}
+        if command.mode == "clear":
+            table.difficult_terrain_cells.clear()
+        elif command.mode == "remove":
+            table.difficult_terrain_cells.difference_update((col, row) for col, row in command.cells)
+        else:
+            table.difficult_terrain_cells.update((col, row) for col, row in command.cells)
         persist_error = await self._save_table_async(context, command.table_id)
         if persist_error:
             table.difficult_terrain_cells = previous_cells
@@ -943,7 +957,7 @@ class CombatCommandService:
         return {
             "table_id": command.table_id,
             "mode": command.mode,
-            "difficult_terrain": [list(cell) for cell in table.difficult_terrain_cells],
+            "difficult_terrain": [list(cell) for cell in sorted(table.difficult_terrain_cells)],
         }
 
     async def _apply_add_cover_zone(
@@ -955,7 +969,7 @@ class CombatCommandService:
             return {"error": "table_id required"}
         if not command.zone:
             return {"error": "zone required"}
-        table = context.table_lookup(command.table_id)
+        table = context.environment_draft or context.table_lookup(command.table_id)
         if table is None:
             return {"error": "Table not found"}
         from core_table.table import CoverZone
@@ -983,7 +997,7 @@ class CombatCommandService:
             return {"error": "table_id required"}
         if not command.zone_id:
             return {"error": "zone_id required"}
-        table = context.table_lookup(command.table_id)
+        table = context.environment_draft or context.table_lookup(command.table_id)
         if table is None:
             return {"error": "Table not found"}
         previous_zones = list(getattr(table, "cover_zones", []))
@@ -1006,6 +1020,8 @@ class CombatCommandService:
         context: CombatCommandContext,
         table_id: str,
     ) -> str | None:
+        if context.environment_draft is not None:
+            return None  # The draft is staged with the encounter journal.
         if context.save_table_async is not None:
             return await context.save_table_async(table_id)
         if context.save_table is None:
@@ -1161,7 +1177,7 @@ class CombatCommandService:
             CombatCommandType.START_COMBAT,
             CombatCommandType.END_COMBAT,
             CombatCommandType.ADD_COMBATANT,
-            *self._table_environment_types(),
+            *TABLE_ENVIRONMENT_COMMANDS,
         }:
             return None if is_dm(context.role) else "DMs only"
         if command.type == CombatCommandType.DM_OVERRIDE:
@@ -1223,16 +1239,8 @@ class CombatCommandService:
             CombatCommandType.START_COMBAT,
             CombatCommandType.END_COMBAT,
             CombatCommandType.ADD_COMBATANT,
-            *CombatCommandService._table_environment_types(),
+            *TABLE_ENVIRONMENT_COMMANDS,
             CombatCommandType.REVERT_ACTION,
-        }
-
-    @staticmethod
-    def _table_environment_types() -> set[CombatCommandType]:
-        return {
-            CombatCommandType.SET_TERRAIN,
-            CombatCommandType.ADD_COVER_ZONE,
-            CombatCommandType.REMOVE_COVER_ZONE,
         }
 
     def _restore(self, session_code: str, snapshot: dict[str, Any] | None) -> None:
@@ -1350,6 +1358,7 @@ class CombatCommandService:
             state_after=state_after,
             created_by=context.user_id,
             movements=context.movement_draft.effects() if context.movement_draft else (),
+            environment=context.environment_draft.change() if context.environment_draft else None,
         )
         if current is not None:
             current.state_version = persisted.state_version

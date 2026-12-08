@@ -502,7 +502,7 @@ async def test_environment_batches_rejected_before_any_mutation_or_save(active_c
         table_lookup=lookup, save_table=save,
     ))
     assert not result.accepted
-    assert "individually before combat" in result.reason
+    assert "must be sent individually" in result.reason
     lookup.assert_not_called()
     save.assert_not_called()
     persistence.persist_accepted.assert_not_called()
@@ -515,7 +515,7 @@ async def test_environment_batches_rejected_before_any_mutation_or_save(active_c
     {"type": "add_cover_zone", "actor_id": "__dm__", "table_id": "t1", "zone": {"zone_id": "z1", "shape_type": "rect", "coords": [0, 0, 10, 10]}},
     {"type": "remove_cover_zone", "actor_id": "__dm__", "table_id": "t1", "zone_id": "z1"},
 ])
-async def test_single_environment_edit_during_combat_rejected_before_table_or_journal_access(command):
+async def test_live_environment_edit_requires_transaction_draft(command):
     state, _, _ = _state()
     before = state.to_dict()
     lookup, save = MagicMock(), MagicMock()
@@ -528,7 +528,7 @@ async def test_single_environment_edit_during_combat_rejected_before_table_or_jo
         table_lookup=lookup, save_table=save,
     ))
     assert not result.accepted
-    assert result.reason == "End combat before editing terrain or cover"
+    assert result.reason == "Combat environment persistence unavailable"
     lookup.assert_not_called()
     save.assert_not_called()
     persistence.find_result.assert_not_called()

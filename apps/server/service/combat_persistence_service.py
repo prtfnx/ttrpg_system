@@ -7,6 +7,7 @@ from typing import Any, Callable
 
 from database.database import SessionLocal
 from database.models import CombatActionJournal, CombatEncounter, GamePlayer, GameSession, User
+from service.combat_environment import CombatEnvironmentChange, stage_combat_environment
 from service.combat_movement import CombatSpriteMovement, stage_combat_movements
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
@@ -53,6 +54,7 @@ class PendingCombatCommit:
     state_before: dict[str, Any]
     state_after: dict[str, Any]
     movements: tuple[CombatSpriteMovement, ...]
+    environment: CombatEnvironmentChange | None = None
 
 
 @dataclass(frozen=True)
@@ -183,6 +185,7 @@ class CombatPersistenceService:
         state_after: dict[str, Any],
         created_by: int | None,
         movements: tuple[CombatSpriteMovement, ...] = (),
+        environment: CombatEnvironmentChange | None = None,
     ) -> PersistedCombatCommand:
         if self.has_pending(session_code):
             raise CombatCommitOutcomeUnknown("Resolve the previous combat commit before accepting another command")
@@ -199,14 +202,20 @@ class CombatPersistenceService:
                 )
                 if persisted.duplicate:
                     return persisted
-                if movements and not persisted.duplicate:
+                if movements or environment is not None:
                     encounter = db.query(CombatEncounter).filter_by(encounter_id=encounter_id).one()
                     if any(move.table_id != encounter.table_id for move in movements):
                         raise ValueError("Movement must use the encounter table")
-                    stage_combat_movements(db, encounter.session_id, movements)
+                    if movements:
+                        stage_combat_movements(db, encounter.session_id, movements)
+                    if environment is not None:
+                        if environment.table_id != encounter.table_id:
+                            raise ValueError("Environment edits must use the encounter table")
+                        stage_combat_environment(db, encounter.session_id, environment)
                 attempt = PendingCombatCommit(
                     encounter_id, requester_key, sequence_id, deepcopy(state_before),
                     {**deepcopy(state_after), 'state_version': persisted.state_version}, deepcopy(movements),
+                    deepcopy(environment),
                 )
                 db.commit()
             return persisted

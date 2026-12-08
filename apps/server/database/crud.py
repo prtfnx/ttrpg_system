@@ -10,6 +10,7 @@ from datetime import datetime, timedelta
 from typing import Optional
 
 import bcrypt
+from core_table.table import CoverZone
 from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
 from utils.logger import setup_logger
@@ -915,6 +916,22 @@ def save_entity_to_db(db: Session, entity_obj, table_db_id: int, *, commit: bool
         )
     return db_entity
 
+def load_difficult_terrain(value: str | None) -> set[tuple[int, int]]:
+    return {
+        (int(cell[0]), int(cell[1]))
+        for cell in json.loads(value or '[]')
+        if isinstance(cell, list) and len(cell) >= 2
+    }
+
+
+def load_cover_zones(value: str | None, table_id: str) -> list[CoverZone]:
+    try:
+        return CoverZone.from_list(json.loads(value or '[]'))
+    except json.JSONDecodeError:
+        logger.warning('Ignoring malformed cover zone JSON for table %s', table_id)
+        return []
+
+
 def load_table_from_db(db: Session, table_id: str):
     """
     Load a VirtualTable from database and return as VirtualTable object
@@ -923,7 +940,7 @@ def load_table_from_db(db: Session, table_id: str):
     try:
         from core_table.entities import Wall
         from core_table.fog import fog_rectangles_from_entities
-        from core_table.table import CoverZone, Entity, VirtualTable
+        from core_table.table import Entity, VirtualTable
 
         db_table = get_virtual_table_by_id(db, table_id)
         if not db_table:
@@ -957,20 +974,8 @@ def load_table_from_db(db: Session, table_id: str):
         virtual_table.snap_to_grid = db_table.snap_to_grid if db_table.snap_to_grid is not None else True
         virtual_table.grid_color_hex = db_table.grid_color_hex or '#ffffff'
         virtual_table.background_color_hex = db_table.background_color_hex or '#2a3441'
-        if db_table.difficult_terrain_json:
-            cells = json.loads(db_table.difficult_terrain_json)
-            virtual_table.difficult_terrain_cells = {
-                (int(cell[0]), int(cell[1]))
-                for cell in cells
-                if isinstance(cell, list) and len(cell) >= 2
-            }
-        if db_table.cover_zones_json:
-            try:
-                zones = json.loads(db_table.cover_zones_json)
-            except json.JSONDecodeError:
-                logger.warning('Ignoring malformed cover zone JSON for table %s', table_id)
-            else:
-                virtual_table.cover_zones = CoverZone.from_list(zones)
+        virtual_table.difficult_terrain_cells = load_difficult_terrain(db_table.difficult_terrain_json)
+        virtual_table.cover_zones = load_cover_zones(db_table.cover_zones_json, table_id)
 
         # Load entities
         db_entities = get_table_entities(db, db_table.id)

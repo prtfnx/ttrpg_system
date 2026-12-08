@@ -1627,9 +1627,13 @@ def test_table_deletion_lookup_waits_for_original_transaction(table_deletion_pos
             reader.join(timeout=6)
 
 
-@pytest.mark.parametrize("fail_after_movement_flush", [False, True])
-def test_combat_movement_and_acceptance_share_transaction(postgresql_engine, monkeypatch, fail_after_movement_flush):
+@pytest.mark.parametrize("fail_after_delta_flush", [False, True])
+@pytest.mark.parametrize("command_type", ["move", "set_terrain", "add_cover_zone"])
+def test_combat_table_delta_and_acceptance_share_transaction(postgresql_engine, monkeypatch, fail_after_delta_flush, command_type):
+    from core_table.table import CoverZone
+    from database import crud
     from service import combat_persistence_service as persistence_module
+    from service.combat_environment import CombatEnvironmentChange
     from service.combat_movement import CombatSpriteMovement
     from service.combat_persistence_service import CombatPersistenceService
 
@@ -1661,18 +1665,28 @@ def test_combat_movement_and_acceptance_share_transaction(postgresql_engine, mon
                              result_payload={"accepted": True}, state_before={}, state_after=snapshot,
                              created_by=owner_id)
             service.persist_accepted(**arguments)
-            stage = persistence_module.stage_combat_movements
+            cells = frozenset({(3, 2)}) if command_type == "set_terrain" else frozenset()
+            zone = CoverZone.from_dict({"zone_id": "Pillar", "shape_type": "circle", "coords": [200, 100, 50]})
+            zones = (zone,) if command_type == "add_cover_zone" else ()
+            if command_type == "move":
+                stage_name = "stage_combat_movements"
+                arguments["movements"] = (CombatSpriteMovement(table_id, sprite_id, 1, (100, 100), (150, 100), None, None),)
+            else:
+                stage_name = "stage_combat_environment"
+                arguments["environment"] = CombatEnvironmentChange(table_id, frozenset(), cells, (), zones)
+            stage = getattr(persistence_module, stage_name)
 
-            def stage_and_maybe_fail(db, session_id, movements):
-                stage(db, session_id, movements)
-                if fail_after_movement_flush:
-                    raise RuntimeError("Injected failure after movement flush")
+            def stage_and_maybe_fail(db, session_id, delta):
+                stage(db, session_id, delta)
+                db.flush()
+                if fail_after_delta_flush:
+                    raise RuntimeError("Injected failure after table delta flush")
 
-            monkeypatch.setattr(persistence_module, "stage_combat_movements", stage_and_maybe_fail)
-            arguments.update(sequence_id=2, command_type="move", state_before={**snapshot, "state_version": 1},
-                             movements=(CombatSpriteMovement(table_id, sprite_id, 1, (100, 100), (150, 100), None, None),))
-            if fail_after_movement_flush:
-                with pytest.raises(RuntimeError, match="after movement flush"):
+            monkeypatch.setattr(persistence_module, stage_name, stage_and_maybe_fail)
+            arguments.update(sequence_id=2, command_type=command_type, state_before={**snapshot, "state_version": 1},
+                             command_payload={"commands": [{"type": command_type}]})
+            if fail_after_delta_flush:
+                with pytest.raises(RuntimeError, match="after table delta flush"):
                     service.persist_accepted(**arguments)
             else:
                 accepted = service.persist_accepted(**arguments)
@@ -1682,8 +1696,11 @@ def test_combat_movement_and_acceptance_share_transaction(postgresql_engine, mon
             with factory() as db:
                 entity = db.query(models.Entity).filter_by(sprite_id=sprite_id).one()
                 encounter = db.query(models.CombatEncounter).filter_by(encounter_id=encounter_id).one()
-                expected = 1 if fail_after_movement_flush else 2
-                assert (entity.position_x, entity.hp) == (100 if fail_after_movement_flush else 150, 17)
+                table = db.query(models.VirtualTable).filter_by(table_id=table_id).one()
+                expected = 1 if fail_after_delta_flush else 2
+                assert (entity.position_x, entity.hp) == (150 if expected == 2 and command_type == "move" else 100, 17)
+                assert crud.load_difficult_terrain(table.difficult_terrain_json) == (cells if expected == 2 else set())
+                assert tuple(crud.load_cover_zones(table.cover_zones_json, table_id)) == (zones if expected == 2 else ())
                 assert encounter.state_version == expected
                 assert db.query(models.CombatActionJournal).filter_by(encounter_id=encounter_id).count() == expected
         finally:

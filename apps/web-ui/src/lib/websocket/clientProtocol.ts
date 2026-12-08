@@ -146,6 +146,7 @@ export class WebClientProtocol {
   private readonly optimisticSpriteRequests = new Set<string>();
   private readonly spritePreviewScopes = new Map<string, { id: string; sequence: number }>();
   private readonly pendingWallCreates = new Map<string, { tableId: string; commands: Message[] }>();
+  private pendingCoverQuery?: { tableId: string; messageId: string };
   private readonly wallSync = new WallCommandSync({
     read: () => useGameStore.getState().walls ?? [], active: () => useGameStore.getState().activeTableId,
     render: (id, wall) => {
@@ -641,9 +642,12 @@ export class WebClientProtocol {
     // Cover zones.
     this.registerHandler(MessageType.COVER_ZONES_SYNC, async (m) => {
       const { data } = parseCombatMessage(m, MessageType.COVER_ZONES_SYNC);
-      if (!('zones' in data)) return;
+      const pending = this.pendingCoverQuery;
+      if (!('zones' in data) || !pending || m.causation_id !== pending.messageId) return;
+      this.pendingCoverQuery = undefined;
+      if (!this.targetsActiveTable({ table_id: pending.tableId })) return;
       const { useCoverStore } = await import('@features/combat/stores/coverStore');
-      useCoverStore.getState().setZones(data.zones);
+      useCoverStore.getState().setZones(data.zones, pending.tableId);
     });
     // Opportunity attacks.
     this.registerHandler(MessageType.OPPORTUNITY_ATTACK_WARNING, async (m) => {
@@ -669,12 +673,14 @@ export class WebClientProtocol {
     this.registerHandler(MessageType.ACTION_RESULT, async (m) => {
       const { usePlanningStore } = await import('@features/combat/stores/planningStore');
       const data = parseCombatMessage(m, MessageType.ACTION_RESULT).data;
+      const environmentEdit = data.applied?.some(item => typeof item === 'object' && item !== null
+        && ['set_terrain', 'add_cover_zone', 'remove_cover_zone'].includes((item as { action_type: string }).action_type));
       const endsCombat = data?.applied?.some((item) => typeof item === 'object' && item !== null
         && (item as { action_type?: string }).action_type === 'end_combat');
       if (data?.combat && !endsCombat) await setCombat(data);
 
       if (data?.applied?.length) {
-        if (data.sequence_id != null) {
+        if (data.sequence_id != null && !environmentEdit) {
           usePlanningStore.getState().finishSubmission(data.sequence_id, true);
           if (useOAStore.getState().pendingCombatCommand?.sequence_id === data.sequence_id) {
             useOAStore.getState().clearPendingCombatCommand();
@@ -708,23 +714,26 @@ export class WebClientProtocol {
           typeof item === 'object'
           && item !== null
           && (item as { action_type?: string }).action_type === 'add_cover_zone'
-        )) as { result?: { zone?: import('@features/combat/stores/coverStore').CoverZone } } | undefined;
+        )) as { result?: { table_id?: string; zone?: import('@features/combat/stores/coverStore').CoverZone } } | undefined;
         const coverZoneRemoved = data.applied.find((item) => (
           typeof item === 'object'
           && item !== null
           && (item as { action_type?: string }).action_type === 'remove_cover_zone'
-        )) as { result?: { zone_id?: string } } | undefined;
-        if (coverZoneAdded?.result?.zone || coverZoneRemoved?.result?.zone_id) {
+        )) as { result?: { table_id?: string; zone_id?: string } } | undefined;
+        const added = coverZoneAdded?.result;
+        const removed = coverZoneRemoved?.result;
+        const tableId = added?.table_id ?? removed?.table_id;
+        if (!data.duplicate && tableId && this.targetsActiveTable({ table_id: tableId })) {
           const { useCoverStore } = await import('@features/combat/stores/coverStore');
-          if (coverZoneAdded?.result?.zone) {
-            useCoverStore.getState().addZone(coverZoneAdded.result.zone);
+          if (added?.zone) {
+            useCoverStore.getState().addZone(added.zone, tableId);
           }
-          if (coverZoneRemoved?.result?.zone_id) {
-            useCoverStore.getState().removeZone(coverZoneRemoved.result.zone_id);
+          if (removed?.zone_id) {
+            useCoverStore.getState().removeZone(removed.zone_id, tableId);
           }
         }
       }
-      if (data?.sequence_id != null) {
+      if (data?.sequence_id != null && !environmentEdit) {
         emitProtocolEvent('sprite-action-confirmed', { actionId: String(data.sequence_id) });
       }
     });
@@ -1558,8 +1567,23 @@ export class WebClientProtocol {
     logger.debug('Table data received:', message.data);
     if (!this.targetsActiveTable(message.data)) return;
     if (typeof message.data?.table_id === 'string') this.settingsBuffer.seed(message.data.table_id, message.data);
+    await this.hydrateCoverZones(message.data);
     this.completeTableResync(message);
     emitProtocolEvent('table-data-received', message.data);
+  }
+
+  private async hydrateCoverZones(table?: { table_id?: string; cover_zones?: unknown }): Promise<void> {
+    if (!table?.table_id || table.cover_zones === undefined) return;
+    const { table_id: tableId, cover_zones: zones } = table;
+    try {
+      const { data } = parseCombatMessage(createMessage(MessageType.COVER_ZONES_SYNC, { zones }), MessageType.COVER_ZONES_SYNC);
+      const { useCoverStore } = await import('@features/combat/stores/coverStore');
+      if ('zones' in data && this.targetsActiveTable({ table_id: tableId })) {
+        useCoverStore.getState().setZones(data.zones, tableId);
+      }
+    } catch (error) {
+      logger.warn('[Protocol] Invalid cover geometry in table snapshot', error);
+    }
   }
 
   private async handleTableUpdate(message: Message): Promise<void> {
@@ -1652,6 +1676,7 @@ export class WebClientProtocol {
     const data = message.data as {
       table_data?: {
         table_id?: string;
+        cover_zones?: unknown;
         dynamic_lighting_enabled?: boolean;
         fog_exploration_mode?: string;
         ambient_light_level?: number;
@@ -1676,6 +1701,7 @@ export class WebClientProtocol {
     // Complete table payloads are applied only by TableSyncService after
     // validation. This protocol owner only admits the scoped event.
     if (data.table_data?.table_id) this.settingsBuffer.seed(data.table_data.table_id, data.table_data);
+    await this.hydrateCoverZones(data.table_data);
     this.completeTableResync(message);
     emitProtocolEvent('table-response', message.data);
   }
@@ -3438,7 +3464,10 @@ export class WebClientProtocol {
   // Cover zones.
 
   requestCoverZonesSync(tableId: string): void {
-    this.sendMessage(createCombatMessage(MessageType.COVER_ZONES_SYNC, { table_id: tableId }));
+    const message = createCombatMessage(MessageType.COVER_ZONES_SYNC, { table_id: tableId });
+    if (!message.message_id) return;
+    this.pendingCoverQuery = { tableId, messageId: message.message_id };
+    if (!this.sendMessage(message)) this.pendingCoverQuery = undefined;
   }
 
   addCoverZone(tableId: string, zone: Record<string, unknown>): void {

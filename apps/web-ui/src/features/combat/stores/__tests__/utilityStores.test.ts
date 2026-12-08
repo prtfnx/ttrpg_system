@@ -16,7 +16,7 @@ function makeEncounter(id = 'enc-1'): EncounterState {
 // ─── coverStore ─────────────────────────────────────────────────────────────
 
 describe('useCoverStore', () => {
-  beforeEach(() => useCoverStore.setState({ zones: [] }));
+  beforeEach(() => useCoverStore.getState().setZones([]));
 
   it('starts with empty zones', () => {
     expect(useCoverStore.getState().zones).toHaveLength(0);

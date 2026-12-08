@@ -1661,17 +1661,34 @@ describe('WebClientProtocol', () => {
 
     it('COVER_ZONES_SYNC replaces cover only for valid snapshots', async () => {
       const p = makeProtocol();
+      const ws = makeOpenWs(p);
+      const query = () => {
+        p.requestCoverZonesSync('table-abc');
+        p.sendBatch();
+        return { causation_id: JSON.parse(ws.send.mock.lastCall![0]).data.messages[0].message_id };
+      };
       const zone = { zone_id: 'z1', shape_type: 'circle', coords: [-10, 20, 5], cover_tier: 'half', label: '' };
-      useCoverStore.setState({ zones: [] });
-      await dispatch(p, 'cover_zones_sync', { zones: [zone] });
+      useCoverStore.getState().setZones([]);
+      await dispatch(p, 'cover_zones_sync', { zones: [zone] }, query());
+      expect(useCoverStore.getState()).toMatchObject({ tableId: 'table-abc', zones: [zone] });
+
+      const pending = query();
+      await dispatch(p, 'cover_zones_sync', { table_id: 'table-abc' }, pending);
+      await dispatch(p, 'cover_zones_sync', { zones: [] }, { causation_id: crypto.randomUUID() });
+      await dispatch(p, 'cover_zones_sync', { zones: [{ ...zone, coords: [0, 0, -5] }] }, pending);
       expect(useCoverStore.getState().zones).toEqual([zone]);
 
-      await dispatch(p, 'cover_zones_sync', { table_id: 'table-abc' });
-      await dispatch(p, 'cover_zones_sync', { zones: [{ ...zone, coords: [0, 0, -5] }] });
-      expect(useCoverStore.getState().zones).toEqual([zone]);
-
-      await dispatch(p, 'cover_zones_sync', { zones: [] });
+      await dispatch(p, 'cover_zones_sync', { zones: [] }, pending);
       expect(useCoverStore.getState().zones).toEqual([]);
+    });
+
+    it('hydrates cover from the current table snapshot after reconnect and ignores other tables', async () => {
+      const p = makeProtocol();
+      const zone = { zone_id: 'z1', shape_type: 'rect', coords: [0, 0, 10, 20], cover_tier: 'half', label: '' };
+      useCoverStore.getState().setZones([], 'old-table');
+      await dispatch(p, 'table_response', { table_data: { table_id: 'table-abc', cover_zones: [zone] } });
+      await dispatch(p, 'table_response', { table_data: { table_id: 'table-other', cover_zones: [] } });
+      expect(useCoverStore.getState()).toMatchObject({ tableId: 'table-abc', zones: [zone] });
     });
 
     it('ACTION_RESULT applies accepted cover zone mutations to the cover store', async () => {
@@ -1683,28 +1700,35 @@ describe('WebClientProtocol', () => {
         cover_tier: 'half' as const,
         label: 'Crates',
       };
-      useCoverStore.setState({ zones: [] });
+      useCoverStore.getState().setZones([], 'table-abc');
 
-      await dispatch(p, 'action_result', {
+      const add = {
         accepted: true,
         sequence_id: 45,
         applied: [{
           action_type: 'add_cover_zone',
           actor_id: '__dm__',
-          result: { zone },
+          result: { table_id: 'table-abc', zone },
         }],
-      });
+      };
+      await dispatch(p, 'action_result', add);
       expect(useCoverStore.getState().zones).toEqual([zone]);
-      await dispatch(p, 'action_result', {
+      const remove = {
         accepted: true,
         sequence_id: 46,
         applied: [{
           action_type: 'remove_cover_zone',
           actor_id: '__dm__',
-          result: { zone_id: 'z1' },
+          result: { table_id: 'table-abc', zone_id: 'z1' },
         }],
+      };
+      await dispatch(p, 'action_result', {
+        ...remove, applied: [{ ...remove.applied[0], result: { table_id: 'table-other', zone_id: 'z1' } }],
       });
+      expect(useCoverStore.getState().zones).toEqual([zone]);
 
+      await dispatch(p, 'action_result', remove);
+      await dispatch(p, 'action_result', { ...add, duplicate: true });
       expect(useCoverStore.getState().zones).toEqual([]);
     });
 

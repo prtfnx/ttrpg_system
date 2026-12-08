@@ -9,19 +9,20 @@ export interface CoverZone {
 }
 
 interface CoverStore {
+  tableId?: string;
   zones: CoverZone[];
-  setZones(zones: CoverZone[]): void;
-  addZone(zone: CoverZone): void;
-  removeZone(zone_id: string): void;
+  setZones(zones: CoverZone[], tableId?: string): void;
+  addZone(zone: CoverZone, tableId?: string): void;
+  removeZone(zoneId: string, tableId?: string): void;
 }
 
 export const useCoverStore = create<CoverStore>((set) => ({
   zones: [],
-  setZones: (zones) => set({ zones }),
-  addZone: (zone) =>
-    set((s) => ({
-      zones: [...s.zones.filter((z) => z.zone_id !== zone.zone_id), zone],
-    })),
-  removeZone: (zone_id) =>
-    set((s) => ({ zones: s.zones.filter((z) => z.zone_id !== zone_id) })),
+  setZones: (zones, tableId) => set({ zones, tableId }),
+  addZone: (zone, tableId) => set((state) => state.tableId === tableId ? {
+    zones: [...state.zones.filter((item) => item.zone_id !== zone.zone_id), zone],
+  } : state),
+  removeZone: (zoneId, tableId) => set((state) => state.tableId === tableId ? {
+    zones: state.zones.filter((item) => item.zone_id !== zoneId),
+  } : state),
 }));

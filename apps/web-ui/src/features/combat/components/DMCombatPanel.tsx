@@ -7,6 +7,7 @@ import { useCombatCommands, type CombatantReferenceInput } from '../hooks/useCom
 import { useCombatStore } from '../stores/combatStore';
 import styles from './DMCombatPanel.module.css';
 import { AIControlPanel } from './AIControlPanel';
+import { DMEnvironmentPanel } from './DMEnvironmentPanel';
 import { DMResourcePanel } from './DMResourcePanel';
 
 type SpriteWithServerFields = Sprite & {
@@ -457,18 +458,7 @@ export function DMCombatPanel({ onCancelSetup }: { onCancelSetup?: () => void } 
         </div>
       </div>
 
-      {/* ── Difficult Terrain ── */}
-      <div className={styles.section}>
-        <h4 className={styles.sectionTitle}>Difficult Terrain</h4>
-        <p className={styles.hint}>Terrain and cover are read-only during combat. End combat before editing them.</p>
-        <div className={styles.row}>
-          <button
-            className={styles.btn}
-            disabled
-            title="End combat before editing terrain"
-          >Clear All</button>
-        </div>
-      </div>
+      <DMEnvironmentPanel key={combat.combat_id} combat={combat} />
     </div>
   );
 }

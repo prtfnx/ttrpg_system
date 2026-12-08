@@ -2,6 +2,7 @@ import { useGameStore } from '@/store';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useCombatStore } from '../../stores/combatStore';
+import { useCoverStore } from '../../stores/coverStore';
 import { DMCombatPanel } from '../DMCombatPanel';
 
 const mockSendMessage = vi.fn();
@@ -166,6 +167,7 @@ beforeEach(() => {
 
 afterEach(() => {
   useCombatStore.setState({ combat: null });
+  useCoverStore.getState().setZones([]);
   vi.clearAllMocks();
 });
 
@@ -286,13 +288,68 @@ describe('DMCombatPanel - active combat', () => {
     expect(message.data.commands[0]).not.toEqual(expect.objectContaining({ entity_id: 'e3' }));
   });
 
-  it('explains why terrain edits are unavailable during combat and sends no mutation', async () => {
+  it('sends terrain edits individually with the active encounter and table IDs', async () => {
     const user = userEvent.setup();
+    render(<DMCombatPanel />);
+
+    await user.type(screen.getByRole('spinbutton', { name: 'Grid column' }), '3');
+    await user.type(screen.getByRole('spinbutton', { name: 'Grid row' }), '2');
+    await user.click(screen.getByRole('button', { name: 'Mark Cell' }));
+    await user.click(screen.getByRole('button', { name: 'Clear All' }));
+
+    expect(mockSendMessage).toHaveBeenCalledTimes(2);
+    for (const [index, mode, cells] of [[1, 'add', [[3, 2]]], [2, 'clear', []]] as const) {
+      expect(mockSendMessage).toHaveBeenNthCalledWith(index, expect.objectContaining({
+        type: 'combat_command', data: expect.objectContaining({
+          combat_id: mockCombat.combat_id,
+          commands: [{ type: 'set_terrain', actor_id: '__dm__', table_id: TABLE_ID, mode, cells }],
+        }),
+      }));
+    }
+  });
+
+  it('adds validated cover and removes a zone from the encounter table snapshot', async () => {
+    const user = userEvent.setup();
+    useCoverStore.getState().setZones([
+      { zone_id: 'old', shape_type: 'rect', coords: [1, 1, 10, 10], label: 'Pillar', cover_tier: 'half' },
+    ], TABLE_ID);
+    render(<DMCombatPanel />);
+
+    const add = screen.getByRole('button', { name: 'Add Cover' });
+    expect(add).toBeDisabled();
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Cover shape' }), 'circle');
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Cover tier' }), 'full');
+    await user.type(screen.getByRole('textbox', { name: /cover coordinates in pixels/i }), '15,20,5');
+    await user.type(screen.getByRole('textbox', { name: 'Cover label' }), 'Crate');
+    await user.click(add);
+    await user.click(screen.getByRole('button', { name: 'Remove cover Pillar' }));
+
+    expect(mockSendMessage).toHaveBeenCalledTimes(2);
+    expect(mockSendMessage).toHaveBeenNthCalledWith(1, expect.objectContaining({
+      data: expect.objectContaining({ combat_id: mockCombat.combat_id, commands: [{
+        type: 'add_cover_zone', actor_id: '__dm__', table_id: TABLE_ID,
+        zone: { zone_id: expect.any(String), shape_type: 'circle', coords: [15, 20, 5], label: 'Crate', cover_tier: 'full' },
+      }] }),
+    }));
+    expect(mockSendMessage).toHaveBeenNthCalledWith(2, expect.objectContaining({
+      data: expect.objectContaining({ combat_id: mockCombat.combat_id, commands: [{
+        type: 'remove_cover_zone', actor_id: '__dm__', table_id: TABLE_ID, zone_id: 'old',
+      }] }),
+    }));
+  });
+
+  it.each(['other table', 'pending reaction'])('blocks environment edits with %s', async (reason) => {
+    const user = userEvent.setup();
+    if (reason === 'other table') {
+      useGameStore.setState({ activeTableId: OTHER_TABLE_ID });
+    } else {
+      useCombatStore.setState({ combat: { ...mockCombat, pending_movement: { movement_id: 'move', expires_at: 60 } } });
+    }
     render(<DMCombatPanel />);
 
     const button = screen.getByRole('button', { name: /clear all/i });
     expect(button).toBeDisabled();
-    expect(screen.getByText(/end combat before editing them/i)).toBeInTheDocument();
+    expect(screen.getByText(reason === 'other table' ? /open the encounter table/i : /resolve or cancel the pending reaction/i)).toBeInTheDocument();
     await user.click(button);
     expect(mockSendMessage).not.toHaveBeenCalled();
   });

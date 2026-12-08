@@ -1,6 +1,6 @@
 # Battle flow
 
-Last source audit: 2026-12-07
+Last source audit: 2026-12-08
 
 Battle flow is command-oriented now. React can help the user plan a turn, and
 Rust/WASM can draw previews, but the server is the only place that accepts
@@ -379,21 +379,25 @@ they use the command path too:
 - `add_cover_zone`;
 - `remove_cover_zone`.
 
-These commands are DM-only and currently require **one command per envelope
-and no active combat**. Unsupported combinations are rejected before table
-lookup, mutation, save, or journal access. Ordinary move/attack batches remain
-supported. Prepare terrain/cover before starting initiative; the DM panel
-explains the limitation and disables its Clear All control during combat.
-A pre-combat edit saves the table without a combat journal and restores its
-previous live environment values on a reported save failure.
-Cover coordinates are validated before the edit. Loading a table skips
-malformed cover entries so valid zones still apply. A corrupt cover JSON
-field is logged and treated as empty.
+The DM combat panel can mark, unmark or clear difficult terrain on the
+encounter table. Terrain uses zero-based grid columns and rows. The panel
+also adds or removes cover zones in table pixels. A rectangle uses
+`x, y, width, height`, a circle uses `x, y, radius`, and a polygon uses
+space-separated `x,y` pairs. During a pending opportunity attack, resolve or
+cancel the reaction before editing the map.
 
-Live terrain/cover editing and environment batches need shared acceptance and
-durable reconciliation across table and encounter changes.
-`test_combat_command_service.py` and `DMCombatPanel.test.tsx` cover the current
-restriction.
+Send one terrain or cover command per envelope. During combat it must target
+the encounter table. Each accepted edit advances the encounter version and
+commits alongside its receipt in one database transaction. The live table is
+updated after durable acceptance. If the commit response is lost, receipt
+recovery installs the edit only after proving it committed. Advance turn
+plans from the new encounter version. To reverse a map edit, use the
+environment controls.
+
+Outside combat an individual edit saves the table without an encounter
+journal and restores the previous environment on a reported save failure.
+Table loads skip malformed legacy cover entries and retain valid zones.
+A corrupt cover JSON field is logged and treated as empty.
 
 ## Rust/WASM role
 

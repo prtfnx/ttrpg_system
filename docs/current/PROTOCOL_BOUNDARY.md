@@ -21,7 +21,7 @@ It is message-based and should stay explicit.
 
 ## Combat payload contracts
 
-Combat-family source audit: 2026-12-07.
+Combat-family source audit: 2026-12-08.
 
 The canonical schema defines closed `combat_command`, `combat_state_request`,
 and `attack_preview` requests. It also validates `combat_state`, `action_result`,
@@ -46,7 +46,12 @@ zones, or an empty list if the table is unavailable. Requests and replies have
 distinct closed payloads. Each zone carries its shape, coordinates, cover tier,
 and label. Rectangle dimensions and circle radii must be positive. Cover edits
 validate geometry before saving, and table loads skip malformed legacy zones
-while retaining valid ones.
+while retaining valid ones. During combat, an accepted environment command
+returns an encounter receipt. Terrain results include the current versioned
+terrain geometry for the planner. Table snapshots populate the browser's
+cover list after a table switch or reconnect. Explicit cover replies bind to
+their originating request and table. Duplicate cover receipts leave the
+current list untouched.
 
 The same generator now emits `apps/web-ui/src/lib/websocket/combat.generated.ts`.
 It follows canonical definitions to produce command types, outcome-specific

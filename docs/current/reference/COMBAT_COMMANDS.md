@@ -5,7 +5,7 @@ Audience: contributors changing combat mutations or combat UI send paths.
 Status: partial. This page catalogs the current command model and command
 types. Use source code for exact payload validation.
 
-Last source audit: 2026-12-07
+Last source audit: 2026-12-08
 
 ## Source of truth
 
@@ -341,10 +341,18 @@ quarantines the session and reports `combat_outcome_unknown` without restoring a
 possibly committed cache. See [Battle flow](../BATTLE_FLOW.md) for recovery.
 
 Table environment commands (`set_terrain`, `add_cover_zone`,
-`remove_cover_zone`) are restricted to one DM command outside active combat.
-They save table state without an encounter journal. Environment batches, mixed
-envelopes, and environment edits during combat are rejected before mutation.
-Normal move/attack planning is still supported.
+`remove_cover_zone`) require a DM role and an envelope containing a single
+command. During combat, `table_id` must match the encounter table and there
+must be no pending reactions. The DM panel includes the encounter ID so an
+edit aimed at an old encounter rejects. The table delta and encounter receipt
+commit together. An accepted edit advances the combat state version, and a
+duplicate receipt leaves the table untouched. Environment edits are reversed
+with an explicit terrain or cover command.
+
+Terrain modes are `add`, `remove`, and `clear`. Cell coordinates are signed
+32-bit integer column and row pairs. Cover edits require validated zone
+geometry. Outside combat, individual environment edits retain table-only
+persistence.
 
 ## Related non-mutation messages
 

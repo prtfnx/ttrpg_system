@@ -100,6 +100,27 @@ async def test_rejected_later_action_never_writes_movement(game):
     assert_rejected_unchanged(game, before)
 
 
+@pytest.mark.parametrize("mixed_batch", [False, True])
+async def test_revert_leaves_committed_move_and_spent_resources_intact(game, mixed_batch):
+    commands = [game.move(target=200)]
+    if mixed_batch:
+        commands.append(game.attack())
+    assert (await game.command(commands)).type == MessageType.ACTION_RESULT
+    before = CombatEngine.get_state(game.code)
+    assert before is not None
+
+    result = await game.command([{"type": "revert_action", "actor_id": "__dm__"}], sequence=3)
+
+    assert result.type == MessageType.ACTION_REJECTED
+    assert "cannot restore token movement" in result.data["reason"]
+    after = CombatEngine.get_state(game.code)
+    assert after is not None and after.to_dict() == before.to_dict()
+    assert game.hero.position == (200, 100)
+    with game.factory() as db:
+        assert db.query(models.Entity).filter_by(sprite_id="hero").one().position_x == 200
+        assert db.query(models.CombatActionJournal).count() == 2
+
+
 async def test_failure_after_staging_movement_rolls_back_journal_and_token(game, monkeypatch):
     before = copy.deepcopy(game.state.to_dict())
     stage = persistence_module.stage_combat_movements

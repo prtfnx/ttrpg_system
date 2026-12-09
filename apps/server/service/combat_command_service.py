@@ -17,7 +17,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_valida
 from service.combat_action_commands import apply_combat_action
 from service.combat_environment import CombatEnvironmentDraft
 from service.combat_movement import CombatMovementDraft
-from service.combat_persistence_service import CombatCommitOutcomeUnknown, CombatPersistenceService
+from service.combat_persistence_service import CombatCommitOutcomeUnknown, CombatJournalEntry, CombatPersistenceService
 from service.combatant_factory import CombatantSourceError
 from utils.blocking import run_blocking
 from utils.logger import setup_logger
@@ -294,6 +294,8 @@ class CombatCommandService:
         for idx, command in enumerate(envelope.commands):
             if command.type == CombatCommandType.MOVE:
                 return self._reject(envelope.sequence_id, idx, "Movement commands require async application")
+            if command.type == CombatCommandType.REVERT_ACTION and len(envelope.commands) != 1:
+                return self._reject(envelope.sequence_id, idx, "Revert must be sent individually")
         state = self._engine.get_state(context.session_code)
         if envelope.combat_id is not None and (state is None or state.combat_id != envelope.combat_id):
             return self._reject(envelope.sequence_id, 0, 'Combat encounter changed; review the plan', {'code': 'combat_encounter_changed'})
@@ -397,7 +399,7 @@ class CombatCommandService:
         context = replace(context, command_count=len(envelope.commands))
         single_command_types = {CombatCommandType.START_COMBAT, CombatCommandType.END_COMBAT,
             CombatCommandType.RESOLVE_OPPORTUNITY_ATTACK, CombatCommandType.EXPIRE_OPPORTUNITY_ATTACKS,
-            CombatCommandType.CANCEL_PENDING_MOVE}
+            CombatCommandType.CANCEL_PENDING_MOVE, CombatCommandType.REVERT_ACTION}
         if len(envelope.commands) > 1 and any(command.type in single_command_types for command in envelope.commands):
             return self._reject(
                 envelope.sequence_id,
@@ -560,7 +562,9 @@ class CombatCommandService:
                 CombatCommandType.EXPIRE_OPPORTUNITY_ATTACKS}:
             return {'error': 'Pending reactions require async application'}
         if command.type == CombatCommandType.REVERT_ACTION:
-            return self._apply_revert_action(context, state)
+            if self._persistence is None:
+                return {"error": "Combat persistence unavailable"}
+            return self._apply_revert_action(context, self._persistence.last_action(state.combat_id))
         if actor_id is None:
             return {"error": "Combatant not found"}
         if command.type == CombatCommandType.DM_OVERRIDE:
@@ -633,12 +637,8 @@ class CombatCommandService:
     def _apply_revert_action(
         self,
         context: CombatCommandContext,
-        state,
+        last_action: CombatJournalEntry | None,
     ) -> dict[str, Any]:
-        if self._persistence is None:
-            return {"error": "Combat persistence unavailable"}
-
-        last_action = self._persistence.last_action(state.combat_id)
         if last_action is not None and last_action.command_type in TABLE_ENVIRONMENT_COMMANDS:
             return {"error": "Use terrain or cover controls to reverse an environment edit"}
         if (
@@ -648,7 +648,14 @@ class CombatCommandService:
         ):
             return {"error": "Nothing to revert"}
 
-        from core_table.combat import CombatState
+        command_types = (last_action.batch_command_types if last_action.command_type == "batch"
+                         else (last_action.command_type,))
+        if not command_types or any(command_type in {
+            CombatCommandType.MOVE, CombatCommandType.RESOLVE_OPPORTUNITY_ATTACK,
+            CombatCommandType.EXPIRE_OPPORTUNITY_ATTACKS, CombatCommandType.CANCEL_PENDING_MOVE,
+            *TABLE_ENVIRONMENT_COMMANDS,
+        } for command_type in command_types):
+            return {"error": "Revert cannot restore token movement or pending reactions"}
 
         reverted_state = CombatState.from_dict(last_action.state_before)
         self._engine._active[context.session_code] = reverted_state
@@ -819,6 +826,11 @@ class CombatCommandService:
             return await self._apply_add_cover_zone(command, context)
         if command.type == CombatCommandType.REMOVE_COVER_ZONE:
             return await self._apply_remove_cover_zone(command, context)
+        if command.type == CombatCommandType.REVERT_ACTION:
+            if self._persistence is None:
+                return {"error": "Combat persistence unavailable"}
+            last_action = await run_blocking(self._persistence.last_action, state.combat_id)
+            return self._apply_revert_action(context, last_action)
         if command.type == CombatCommandType.MOVE:
             if actor_id is None:
                 return {"error": "Combatant not found"}

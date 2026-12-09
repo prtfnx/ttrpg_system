@@ -40,6 +40,7 @@ class CombatJournalEntry:
     command_type: str
     state_before: dict[str, Any]
     state_version: int
+    batch_command_types: tuple[str, ...] = ()
 
 
 class CombatCommitOutcomeUnknown(RuntimeError):
@@ -165,10 +166,18 @@ class CombatPersistenceService:
             )
             if not action:
                 return None
+            batch_command_types: tuple[str, ...] = ()
+            if action.command_type == 'batch':
+                payload = json.loads(action.command_payload_json or '{}')
+                commands = payload.get('commands') if isinstance(payload, dict) else None
+                if isinstance(commands, list) and all(isinstance(command, dict)
+                        and isinstance(command.get('type'), str) for command in commands):
+                    batch_command_types = tuple(command['type'] for command in commands)
             return CombatJournalEntry(
                 command_type=action.command_type,
                 state_before=json.loads(action.state_before_json or "{}"),
                 state_version=action.state_version,
+                batch_command_types=batch_command_types,
             )
 
     def persist_accepted(

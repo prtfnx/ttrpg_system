@@ -6,6 +6,7 @@ from dataclasses import replace
 from core_table.combat import ActionCost
 from core_table.session_rules import SessionRules
 from pydantic import ValidationError
+from service.attack_resolver import AttackResolver
 from service.combat_actions import CombatActionDefinition, find_combat_action
 from service.combat_geometry import combat_token_position, feet_per_pixel, has_clear_sight
 from utils.roles import is_dm
@@ -52,7 +53,7 @@ def resolve_definition(command, actor, role):
         raise ActionCommandRejected('Manual action mechanics are invalid') from exc
 
 
-def validate_targets(actor, targets, table, action, role, *, enforce_range=True):
+def validate_targets(actor, targets, table, action, role, *, enforce_range=True, enforce_cover=False):
     if table is None:
         raise ActionCommandRejected('Encounter table is unavailable')
     if not 1 <= len(targets) <= action.max_targets:
@@ -76,6 +77,8 @@ def validate_targets(actor, targets, table, action, role, *, enforce_range=True)
             raise ActionCommandRejected('Target is outside the action range')
         if not has_clear_sight(table, start, end, actor.entity_id):
             raise ActionCommandRejected('Action line of sight is blocked')
+        if enforce_cover and AttackResolver.resolve_cover(start, end, table) == 'full':
+            raise ActionCommandRejected('Target has full cover')
 
 
 def apply_combat_action(service, command, context, state, actor_id):
@@ -105,7 +108,8 @@ def apply_combat_action(service, command, context, state, actor_id):
         action = resolve_definition(command, actor, context.role)
         table = context.table_lookup(state.table_id)
         validate_targets(actor, targets, table, action, context.role,
-                         enforce_range=opportunity or rules.enforce_range is not False)
+                         enforce_range=opportunity or rules.enforce_range is not False,
+                         enforce_cover=rules.enforce_cover is not False)
         if opportunity and (action.attack_type != 'melee' or action.action_cost != 'action'):
             raise ActionCommandRejected('Opportunity attacks require a melee attack that uses an action')
     except ActionCommandRejected as exc:
@@ -129,8 +133,6 @@ def apply_combat_action(service, command, context, state, actor_id):
         )
     if not actor.adjust_turn_resource(ActionCost.REACTION, -1):
         return {'error': 'Reaction already used'}
-    from service.attack_resolver import AttackResolver
-
     resolver = AttackResolver(rules)
     result = resolver.resolve_attack(actor, targets[0], action.attack_bonus, action.damage_formula,
                                      action.damage_type, combat=state, table=table)

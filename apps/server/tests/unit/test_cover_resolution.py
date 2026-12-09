@@ -6,6 +6,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), '../..'))
 
 from unittest.mock import MagicMock
 
+import pytest
 from core_table.session_rules import SessionRules
 from core_table.table import CoverZone, VirtualTable
 from service.attack_resolver import AttackResolver
@@ -77,6 +78,17 @@ def test_clear_los_no_cover():
     table = make_table([zone])
     result = AttackResolver.resolve_cover((0, 0), (100, 0), table)
     assert result == 'none'
+
+
+@pytest.mark.parametrize('zone', [
+    rect_zone(0, 0, 20, 20, 'full'),
+    circle_zone(10, 10, 10, 'full'),
+    CoverZone('polygon', 'polygon', [[0, 0], [20, 0], [20, 20], [0, 20]], 'full'),
+])
+def test_all_closed_cover_shapes_count_containment_and_boundary_contact(zone):
+    table = make_table([zone])
+    assert AttackResolver.resolve_cover((8, 10), (12, 10), table) == 'full'
+    assert AttackResolver.resolve_cover((8, 0), (12, 0), table) == 'full'
 
 
 def test_full_cover_blocks_attack():

@@ -1112,7 +1112,7 @@ def test_dm_resolves_supported_opportunity_attack_outside_the_actors_turn():
         }],
     })
 
-    with patch("service.attack_resolver.AttackResolver") as resolver:
+    with patch("service.combat_action_commands.AttackResolver") as resolver:
         resolver.return_value.resolve_attack.return_value = AttackResult(
             hit=True,
             damage_dealt=5,

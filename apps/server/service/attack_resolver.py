@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING, Optional
 
 from core_table.combat import Combatant, CombatState
 from core_table.dice import DiceEngine, DiceRollResult
+from core_table.pathfinding import PathfindingSystem
 from core_table.session_rules import SessionRules
 from service.combat_geometry import combat_token_position, feet_per_pixel, has_clear_sight
 
@@ -169,33 +170,13 @@ class AttackResolver:
 
 # ── Geometry helpers ──────────────────────────────────────────────────────────
 
-def _seg_intersect(ax, ay, bx, by, cx, cy, dx, dy) -> bool:
-    """Return True if segment AB intersects segment CD."""
-    def cross(ox, oy, px, py, qx, qy):
-        return (px - ox) * (qy - oy) - (py - oy) * (qx - ox)
-    d1 = cross(cx, cy, dx, dy, ax, ay)
-    d2 = cross(cx, cy, dx, dy, bx, by)
-    d3 = cross(ax, ay, bx, by, cx, cy)
-    d4 = cross(ax, ay, bx, by, dx, dy)
-    if ((d1 > 0 and d2 < 0) or (d1 < 0 and d2 > 0)) and \
-       ((d3 > 0 and d4 < 0) or (d3 < 0 and d4 > 0)):
-        return True
-    return False
-
-
 def _los_blocked_by_zone(ax, ay, tx, ty, zone) -> bool:
     """Return True if zone intersects the LOS segment from attacker to target."""
     st = zone.shape_type
     c = zone.coords
     if st == 'rect' and len(c) == 4:
         x, y, w, h = c
-        edges = [
-            (x, y, x + w, y),
-            (x + w, y, x + w, y + h),
-            (x + w, y + h, x, y + h),
-            (x, y + h, x, y),
-        ]
-        return any(_seg_intersect(ax, ay, tx, ty, *e) for e in edges)
+        vertices = [(x, y), (x + w, y), (x + w, y + h), (x, y + h)]
     elif st == 'circle' and len(c) == 3:
         cx, cy, r = c
         # Closest point on LOS segment to circle center
@@ -208,10 +189,10 @@ def _los_blocked_by_zone(ax, ay, tx, ty, zone) -> bool:
         closest_y = ay + t * dy
         return math.hypot(closest_x - cx, closest_y - cy) <= r
     elif st == 'polygon' and len(c) >= 3:
-        pts = c
-        for i in range(len(pts)):
-            px1, py1 = pts[i]
-            px2, py2 = pts[(i + 1) % len(pts)]
-            if _seg_intersect(ax, ay, tx, ty, px1, py1, px2, py2):
-                return True
-    return False
+        vertices = [tuple(point) for point in c]
+    else:
+        return False
+    if PathfindingSystem.point_in_polygon((ax, ay), vertices) or PathfindingSystem.point_in_polygon((tx, ty), vertices):
+        return True
+    return any(PathfindingSystem.line_segments_intersect(ax, ay, tx, ty, *start, *end)
+               for start, end in zip(vertices, vertices[1:] + vertices[:1]))

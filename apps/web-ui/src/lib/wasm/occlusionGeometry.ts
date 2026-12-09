@@ -5,8 +5,14 @@ export interface OcclusionGeometry {
   revision: number;
   shapes: OcclusionShape[];
   planningValid: boolean;
-  terrain: [number, number][];
+  terrain: [number, number][] | null;
   geometry: { schema_version: 1; valid: boolean; segments: number[] };
+}
+
+export function parseDifficultTerrain(cells: unknown): [number, number][] | null {
+  return Array.isArray(cells) && cells.length <= 8192 && cells.every((cell) =>
+    Array.isArray(cell) && cell.length === 2 && cell.every(coordinate =>
+      Number.isInteger(coordinate) && coordinate >= -(2 ** 31) && coordinate < 2 ** 31)) ? cells : null;
 }
 
 /** Invalid geometry suppresses visibility; it must never become an open scene. */
@@ -40,10 +46,6 @@ export function parseOcclusionGeometry(value: unknown): OcclusionGeometry {
     .flatMap((point, index) => [...point, ...shape.vertices[(index + 1) % shape.vertices.length]!]));
   planningValid = planningValid && valid && flattened.length === segments.length
     && flattened.every((coordinate, index) => coordinate === segments[index]);
-  const cells = record.difficult_terrain_cells ?? [];
-  const terrainValid = Array.isArray(cells) && cells.length <= 8192 && cells.every((cell) =>
-    Array.isArray(cell) && cell.length === 2 && cell.every(Number.isSafeInteger));
-  planningValid = planningValid && terrainValid;
-  const terrain: [number, number][] = terrainValid ? cells : [];
+  const terrain = parseDifficultTerrain(record.difficult_terrain_cells === undefined ? [] : record.difficult_terrain_cells);
   return { epoch, revision, terrain, shapes: planningValid ? shapes : [], planningValid, geometry: { schema_version: 1, valid, segments: valid ? segments : [] } };
 }

@@ -1,4 +1,5 @@
 import { useGameStore } from '@/store';
+import { parseDifficultTerrain } from '@lib/wasm/occlusionGeometry';
 import { DEFAULT_RULES, useSessionRulesStore } from '../../stores/sessionRulesStore';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -83,6 +84,18 @@ describe('planningService', () => {
 
   it('disables movement when active table geometry is missing or belongs elsewhere', async () => {
     useGameStore.setState({ planningGeometry: null });
+    expect(await planningService.startGhost('s1', 0, 0, 100, 100, 30)).toBe(Infinity);
+    expect(mockManager.start_ghost).not.toHaveBeenCalled();
+  });
+
+  it('blocks previews on oversized terrain independently of obstacle collision', async () => {
+    const cells = Array.from({ length: 8193 }, (_, index) => [index, 0]);
+    expect(parseDifficultTerrain(cells.slice(0, 8192))).toHaveLength(8192);
+    const terrain = parseDifficultTerrain(cells);
+    expect(terrain).toBeNull();
+    useGameStore.setState({ planningGeometry: { tableId: 'table', valid: true, shapes: [], terrain } });
+    useSessionRulesStore.setState({ rules: { session_id: 'test', ...DEFAULT_RULES, obstacles_block_movement: false } });
+
     expect(await planningService.startGhost('s1', 0, 0, 100, 100, 30)).toBe(Infinity);
     expect(mockManager.start_ghost).not.toHaveBeenCalled();
   });

@@ -173,7 +173,7 @@ interface GameStore extends GameState {
   setDmPreviewMode: (userId: number | null) => void;
 
   // Wall segment management
-  planningGeometry: { tableId: string; valid: boolean; shapes: OcclusionShape[]; terrain: [number, number][] } | null;
+  planningGeometry: { tableId: string; valid: boolean; shapes: OcclusionShape[]; terrain: [number, number][] | null } | null;
   walls: WallData[];
   addWall: (wall: WallData) => void;
   addWalls: (walls: WallData[]) => void;

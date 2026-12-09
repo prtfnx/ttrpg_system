@@ -6,7 +6,7 @@
 import { useGameStore } from '@/store';
 import { emitProtocolEvent, onProtocolEvent } from '@lib/websocket/protocolEvents';
 import { logger } from '@shared/utils/logger';
-import { parseOcclusionGeometry, type OcclusionGeometry } from './occlusionGeometry';
+import { parseDifficultTerrain, parseOcclusionGeometry, type OcclusionGeometry } from './occlusionGeometry';
 
 const DEFAULT_TABLE_BACKGROUND = '#1a1a1a';
 import { normalizeTableSnapshot, RENDERER_LAYER_NAMES } from './tableSnapshot';
@@ -292,12 +292,11 @@ export class TableSyncService {
       if (tableId !== useGameStore.getState().activeTableId || this.retiredTableIds.has(tableId)) return;
       const cells = data.difficult_terrain_cells;
       if (!Array.isArray(cells)) return;
-      const terrain = cells.filter((cell): cell is [number, number] =>
-        Array.isArray(cell) && cell.length === 2 && cell.every(Number.isSafeInteger));
+      const terrain = parseDifficultTerrain(cells);
       const patch = (payload: TablePayload | null): TablePayload | null => {
         if (!payload || (payload.table_data ?? payload).table_id !== tableId) return payload;
-        return payload.table_data ? { ...payload, table_data: { ...payload.table_data, difficult_terrain_cells: terrain } }
-          : { ...payload, difficult_terrain_cells: terrain };
+        return payload.table_data ? { ...payload, table_data: { ...payload.table_data, difficult_terrain_cells: cells } }
+          : { ...payload, difficult_terrain_cells: cells };
       };
       this.latestPayload = patch(this.latestPayload); this.pendingPayload = patch(this.pendingPayload);
       const previous = useGameStore.getState().planningGeometry;

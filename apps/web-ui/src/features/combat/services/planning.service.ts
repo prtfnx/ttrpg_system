@@ -37,7 +37,8 @@ async function getManager(): Promise<PlanningManager | null> {
     const geometry = state.planningGeometry;
     const table = state.tables.find((item) => item.table_id === state.activeTableId);
     if (!table || !geometry || geometry.tableId !== state.activeTableId
-      || (rules.obstacles_block_movement && !geometry.valid)) return null;
+      || (rules.obstacles_block_movement && !geometry.valid)
+      || (rules.enforce_difficult_terrain && geometry.terrain === null)) return null;
     gridSize = state.gridCellPx;
     snapToGrid = rules.movement_mode === 'cell';
     const feetPerCell = state.cellDistance * (state.distanceUnit === 'm' ? 1 / 0.3048 : 1);
@@ -46,7 +47,7 @@ async function getManager(): Promise<PlanningManager | null> {
     const config = { grid_size: gridSize, ft_per_unit: feetPerCell / gridSize,
       snap_to_cell: snapToGrid, diagonal_rule: rules.diagonal_movement_rule,
       bounds: unrestricted ? null : [table.width, table.height],
-      difficult_cells: rules.enforce_difficult_terrain ? geometry.terrain : [],
+      difficult_cells: rules.enforce_difficult_terrain ? geometry.terrain ?? [] : [],
     };
     const walls = rules.walls_block_movement ? state.walls
       .filter((wall) => wall.table_id === state.activeTableId && wall.blocks_movement)

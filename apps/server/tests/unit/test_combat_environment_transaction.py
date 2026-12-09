@@ -160,6 +160,25 @@ async def test_environment_edit_waits_for_pending_reaction(game):
     assert game.table.difficult_terrain_cells == set()
 
 
+async def test_terrain_limit_checks_the_table_total_and_allows_legacy_cleanup(game):
+    game.table.difficult_terrain_cells = {(col, 0) for col in range(8193)}
+    with game.factory() as db:
+        row = db.query(models.VirtualTable).one()
+        row.difficult_terrain_json = json.dumps(sorted(game.table.difficult_terrain_cells))
+        db.commit()
+
+    remove = await game.command([terrain(game, mode="remove", cells=[[8192, 0]])])
+    assert remove.type == MessageType.ACTION_RESULT
+    assert len(game.table.difficult_terrain_cells) == 8192
+
+    reject = await game.command([terrain(game, cells=[[8192, 0]])], sequence=3)
+    assert reject.type == MessageType.ACTION_REJECTED and "8192" in reject.data["reason"]
+    assert len(game.table.difficult_terrain_cells) == 8192
+    with game.factory() as db:
+        assert len(crud.load_difficult_terrain(db.query(models.VirtualTable).one().difficult_terrain_json)) == 8192
+        assert db.query(models.CombatActionJournal).count() == 2
+
+
 @pytest.mark.parametrize("committed", [False, True])
 @pytest.mark.parametrize("edit", ["terrain", "cover"])
 async def test_environment_recovery_publishes_only_proven_commit(game, monkeypatch, committed, edit):

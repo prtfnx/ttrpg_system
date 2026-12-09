@@ -24,6 +24,7 @@ from utils.logger import setup_logger
 from utils.roles import can_interact, is_dm
 
 logger = setup_logger(__name__)
+MAX_DIFFICULT_TERRAIN_CELLS = 8192  # Shared with browser validation and WASM planning.
 
 
 class CombatCommandType(str, Enum):
@@ -956,12 +957,16 @@ class CombatCommandService:
         if not hasattr(table, "difficult_terrain_cells"):
             table.difficult_terrain_cells = set()
         previous_cells = set(table.difficult_terrain_cells)
+        cells = {(col, row) for col, row in command.cells}
         if command.mode == "clear":
             table.difficult_terrain_cells.clear()
         elif command.mode == "remove":
-            table.difficult_terrain_cells.difference_update((col, row) for col, row in command.cells)
+            table.difficult_terrain_cells.difference_update(cells)
         else:
-            table.difficult_terrain_cells.update((col, row) for col, row in command.cells)
+            updated = previous_cells | cells
+            if len(updated) > MAX_DIFFICULT_TERRAIN_CELLS and updated != previous_cells:
+                return {"error": f"A table supports at most {MAX_DIFFICULT_TERRAIN_CELLS} difficult terrain cells"}
+            table.difficult_terrain_cells = updated
         persist_error = await self._save_table_async(context, command.table_id)
         if persist_error:
             table.difficult_terrain_cells = previous_cells

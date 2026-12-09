@@ -61,7 +61,7 @@ describe('planningService', () => {
     useGameStore.setState({ gridCellPx: 100, cellDistance: 2, distanceUnit: 'm' });
     await planningService.startGhost('s1', 25, 25, 110, 110, 30);
     const config = JSON.parse(mockManager.configure.mock.calls.at(-1)![0]);
-    expect(config).toMatchObject({ grid_size: 100, snap_to_cell: true, bounds: [1000, 1000] });
+    expect(config).toMatchObject({ grid_size: 100, snap_to_cell: false, bounds: [1000, 1000] });
     expect(config.ft_per_unit).toBeCloseTo(2 / 0.3048 / 100);
     useGameStore.setState({ walls: [{ table_id: 'table', x1: 90, y1: 0, x2: 90, y2: 500,
       blocks_movement: true, is_door: false, door_state: 'closed' } as never] });
@@ -100,16 +100,17 @@ describe('planningService', () => {
     expect(mockManager.start_ghost).not.toHaveBeenCalled();
   });
 
-  it('preserves exact server coordinates across the float32 WASM boundary', async () => {
+  it('quantizes the endpoint before WASM preview and preserves the exact source', async () => {
     useGameStore.setState({ tables: [{ table_id: 'table', table_name: 'Planning', width: 2000, height: 2000 }] });
     useSessionRulesStore.setState({ rules: { session_id: 'test', ...DEFAULT_RULES, movement_mode: 'free' } });
     const source = 1000.123456789, target = 1100.333333333;
     mockManager.get_ghost.mockReturnValue({ sprite_id: 's1', real_x: Math.fround(source), real_y: 25,
-      preview_x: Math.fround(target), preview_y: 75, path: [[Math.fround(source), 25], [Math.fround(target), 75]],
+      preview_x: 1100, preview_y: 75, path: [[Math.fround(source), 25], [1100, 75]],
       movement_cost_ft: 10, opacity: 0.45 });
     await planningService.startGhost('s1', source, 25, target, 75, 30);
+    expect(mockManager.start_ghost).toHaveBeenLastCalledWith('s1', source, 25, 1100, 75, 30);
     expect(await planningService.getGhost('s1')).toMatchObject({
-      real_x: source, preview_x: target, path: [[source, 25], [target, 75]],
+      real_x: source, preview_x: 1100, path: [[source, 25], [1100, 75]],
     });
   });
 

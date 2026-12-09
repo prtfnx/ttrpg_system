@@ -45,7 +45,7 @@ async function getManager(): Promise<PlanningManager | null> {
     const unrestricted = rules.out_of_bounds_movement === 'all'
       || rules.out_of_bounds_movement === 'dm_only' && isDM(state.sessionRole);
     const config = { grid_size: gridSize, ft_per_unit: feetPerCell / gridSize,
-      snap_to_cell: snapToGrid, diagonal_rule: rules.diagonal_movement_rule,
+      snap_to_cell: false, diagonal_rule: rules.diagonal_movement_rule,
       bounds: unrestricted ? null : [table.width, table.height],
       difficult_cells: rules.enforce_difficult_terrain ? geometry.terrain ?? [] : [],
     };
@@ -85,17 +85,18 @@ export const planningService = {
   ): Promise<number> {
     const m = await getManager();
     if (!m || signal?.aborted) return Infinity;
-    const x = snapToGrid ? Math.floor(previewX / gridSize) : previewX;
-    const y = snapToGrid ? Math.floor(previewY / gridSize) : previewY;
+    // Compute the stored endpoint before crossing the float32 WASM boundary.
+    const destination = (pixel: number) => Math.trunc(snapToGrid ? Math.floor(pixel / gridSize) * gridSize + gridSize / 2 : pixel);
+    const x = destination(previewX);
+    const y = destination(previewY);
     const key = JSON.stringify([x, y, realX, realY, speedFt]);
     const previous = lastCell.get(spriteId);
     if (previous?.key === key) return previous.cost;
-    const estimate = m.start_ghost(spriteId, realX, realY, previewX, previewY, speedFt);
+    const estimate = m.start_ghost(spriteId, realX, realY, x, y, speedFt);
     const enforceSpeed = useSessionRulesStore.getState().rules?.enforce_movement_speed ?? DEFAULT_RULES.enforce_movement_speed;
     const cost = Number.isFinite(estimate) && !enforceSpeed ? 0 : estimate;
     lastCell.set(spriteId, { key, cost });
-    requests.set(spriteId, { realX, realY, x: snapToGrid ? x * gridSize + gridSize / 2 : previewX,
-      y: snapToGrid ? y * gridSize + gridSize / 2 : previewY });
+    requests.set(spriteId, { realX, realY, x, y });
     return cost;
   },
 

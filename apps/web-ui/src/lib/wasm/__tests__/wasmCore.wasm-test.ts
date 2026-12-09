@@ -67,9 +67,12 @@ describe('WASM module (real browser)', () => {
       const config = { grid_size: 50, ft_per_unit: 0.2, snap_to_cell: true,
         diagonal_rule: 'standard', bounds: [200, 200], difficult_cells: [[1, 0]] };
       expect(planner.configure(JSON.stringify(config))).toBe(true);
-      expect(planner.start_ghost('hero', 25, 25, 160, 20, 50)).toBeCloseTo(40);
-      expect(planner.get_ghost('hero')).toMatchObject({ preview_x: 175, preview_y: 25,
-        path: [[25, 25], [175, 25]] });
+      expect(planner.measure_ft(25, 25, 175, 25)).toBeCloseTo(40);
+      expect(planner.start_ghost('hero', 25, 25, 160, 20, 35)).toBeCloseTo(30);
+      const terrainDetour = planner.get_ghost('hero');
+      expect(terrainDetour).toMatchObject({ preview_x: 175, preview_y: 25 });
+      expect(terrainDetour.path.length).toBeGreaterThan(2);
+      expect(terrainDetour.path.at(-1)).toEqual([175, 25]);
       expect(planner.configure(JSON.stringify({ ...config, difficult_cells: [] }))).toBe(true);
       planner.set_walls(JSON.stringify([{ x1: 75, y1: 0, x2: 75, y2: 120,
         is_door: false, door_open: false }]));

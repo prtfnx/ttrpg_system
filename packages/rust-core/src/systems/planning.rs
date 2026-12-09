@@ -231,10 +231,16 @@ impl PlanningManager {
         };
 
         let path: Vec<[f32; 2]> = if let Some(sys) = &self.collision {
-            sys.find_path(real_x, real_y, snapped_x, snapped_y)
-                .chunks_exact(2)
-                .map(|point| [point[0], point[1]])
-                .collect()
+            sys.find_costed_path(
+                [real_x, real_y],
+                [snapped_x, snapped_y],
+                &self.diagonal_rule,
+                !self.difficult_cells.is_empty(),
+                |first, last, mut diagonals| {
+                    self.movement_segment(first, last, &mut diagonals)
+                        .map(|(cost, _)| (cost, diagonals))
+                },
+            )
         } else {
             vec![[real_x, real_y], [snapped_x, snapped_y]]
         };
@@ -430,68 +436,86 @@ fn simple_range_cells(
 
 impl PlanningManager {
     fn path_cost_ft(&self, path: &[[f32; 2]]) -> f32 {
-        let grid = self.grid_size as f64;
-        let mut total: f64 = 0.0;
-        let mut diagonals: f64 = 0.0;
+        let mut total = 0.0;
+        let mut diagonals = 0.0;
         let mut intervals = 0;
         for pair in path.windows(2) {
-            let first = [pair[0][0] as f64, pair[0][1] as f64];
-            let last = [pair[1][0] as f64, pair[1][1] as f64];
-            let mut breaks = vec![0.0_f64, 1.0];
-            if !self.difficult_cells.is_empty() {
-                for axis in 0..2 {
-                    let low = (first[axis].min(last[axis]) / grid).floor() as i64;
-                    let high = (first[axis].max(last[axis]) / grid).floor() as i64;
-                    if high - low > 8192 {
-                        return f32::INFINITY;
-                    }
-                    if first[axis] != last[axis] {
-                        for boundary in low + 1..=high {
-                            let t =
-                                (boundary as f64 * grid - first[axis]) / (last[axis] - first[axis]);
-                            if t > 0.0 && t < 1.0 {
-                                breaks.push(t);
-                            }
-                        }
-                    }
-                }
-            }
-            breaks.sort_by(f64::total_cmp);
-            breaks.dedup();
-            intervals += breaks.len() - 1;
+            let Some((cost, samples)) = self.movement_segment(pair[0], pair[1], &mut diagonals)
+            else {
+                return f32::INFINITY;
+            };
+            total += cost;
+            intervals += samples;
             if intervals > 8192 {
                 return f32::INFINITY;
             }
-            for range in breaks.windows(2) {
-                let dx = (last[0] - first[0]).abs() * (range[1] - range[0]) / grid;
-                let dy = (last[1] - first[1]).abs() * (range[1] - range[0]) / grid;
-                let diagonal = dx.min(dy);
-                let mut cells = if self.diagonal_rule == "realistic" {
-                    dx.hypot(dy)
-                } else {
-                    dx.max(dy)
-                };
-                if self.diagonal_rule == "alternate" {
-                    cells += ((diagonals + diagonal) / 2.0 + 1e-9).floor()
-                        - (diagonals / 2.0 + 1e-9).floor();
+        }
+        (total * f64::from(self.grid_size) * f64::from(self.ft_per_unit)) as f32
+    }
+
+    fn movement_segment(
+        &self,
+        first: [f32; 2],
+        last: [f32; 2],
+        diagonals: &mut f64,
+    ) -> Option<(f64, usize)> {
+        let grid = f64::from(self.grid_size);
+        let first = first.map(f64::from);
+        let last = last.map(f64::from);
+        let delta = [last[0] - first[0], last[1] - first[1]];
+        let mut breaks = vec![0.0_f64, 1.0];
+        if !self.difficult_cells.is_empty() {
+            for axis in 0..2 {
+                if delta[axis] == 0.0 {
+                    continue;
                 }
-                diagonals += diagonal;
-                let middle = (range[0] + range[1]) / 2.0;
-                let mid = (
-                    ((first[0] + (last[0] - first[0]) * middle) / grid).floor() as i32,
-                    ((first[1] + (last[1] - first[1]) * middle) / grid).floor() as i32,
-                );
-                total += cells
-                    * grid
-                    * self.ft_per_unit as f64
-                    * if self.difficult_cells.contains(&mid) {
-                        2.0
-                    } else {
-                        1.0
-                    };
+                let low = (first[axis].min(last[axis]) / grid).floor() as i64;
+                let high = (first[axis].max(last[axis]) / grid).floor() as i64;
+                if high - low > 8192 {
+                    return None;
+                }
+                for boundary in low + 1..=high {
+                    let at = (boundary as f64 * grid - first[axis]) / delta[axis];
+                    if 0.0 < at && at < 1.0 {
+                        breaks.push(at);
+                    }
+                }
             }
         }
-        total as f32
+        breaks.sort_by(f64::total_cmp);
+        breaks.dedup();
+        if breaks.len() - 1 > 8192 {
+            return None;
+        }
+        let mut total = 0.0;
+        for range in breaks.windows(2) {
+            let fraction = (range[1] - range[0]) / grid;
+            let dx = delta[0].abs() * fraction;
+            let dy = delta[1].abs() * fraction;
+            let diagonal = dx.min(dy);
+            let mut cells = if self.diagonal_rule == "realistic" {
+                dx.hypot(dy)
+            } else {
+                dx.max(dy)
+            };
+            if self.diagonal_rule == "alternate" {
+                cells += ((*diagonals + diagonal) / 2.0 + 1e-9).floor()
+                    - (*diagonals / 2.0 + 1e-9).floor();
+            }
+            *diagonals += diagonal;
+            let middle = (range[0] + range[1]) / 2.0;
+            let midpoint = (
+                ((first[0] + delta[0] * middle) / grid).floor() as i32,
+                ((first[1] + delta[1] * middle) / grid).floor() as i32,
+            );
+            total += cells
+                * if self.difficult_cells.contains(&midpoint) {
+                    2.0
+                } else {
+                    1.0
+                };
+        }
+        Some((total, breaks.len() - 1))
     }
 }
 
@@ -500,6 +524,24 @@ impl PlanningManager {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ghost_search_chooses_a_cheaper_terrain_detour_under_each_diagonal_rule() {
+        for (rule, expected) in [
+            ("standard", 20.0),
+            ("alternate", 25.0),
+            ("realistic", 24.142_136),
+        ] {
+            let mut manager = PlanningManager::new(50.0, 0.1);
+            assert!(manager.configure(&format!(r#"{{"grid_size":50,"ft_per_unit":0.1,"snap_to_cell":true,"diagonal_rule":"{rule}","bounds":[300,150],"difficult_cells":[[1,0],[2,0],[3,0]]}}"#)));
+            assert!((manager.measure_ft(25.0, 25.0, 225.0, 25.0) - 35.0).abs() < 1e-4);
+            let preview = manager.start_ghost("s1", 25.0, 25.0, 225.0, 25.0, 30.0);
+            assert!((preview - expected).abs() < 1e-4, "{rule}: {preview}");
+            let path = &manager.ghost_tokens["s1"].path;
+            assert_eq!(path.first(), Some(&[25.0, 25.0]));
+            assert_eq!(path.last(), Some(&[225.0, 25.0]));
+        }
+    }
 
     fn configure(pm: &mut PlanningManager, snap: bool, diagonal: &str, terrain: &str) {
         assert!(pm.configure(&format!(r#"{{"grid_size":50,"ft_per_unit":0.2,"snap_to_cell":{snap},"diagonal_rule":"{diagonal}","bounds":[200,200],"difficult_cells":{terrain}}}"#)));

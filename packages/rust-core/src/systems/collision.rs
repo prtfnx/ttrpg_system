@@ -214,7 +214,7 @@ pub struct MovementRange {
 }
 
 /// Grid cell for A*/BFS
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 struct Cell(i32, i32);
 
 impl Cell {
@@ -229,14 +229,15 @@ impl Cell {
 // Min-heap entry for A*
 #[derive(Copy, Clone)]
 struct AStarNode {
-    f: i32,
-    cell: Cell,
-    g: i32,
+    estimate: f64,
+    cost: f64,
+    key: (Cell, u32),
+    diagonals: f64,
 }
 
 impl PartialEq for AStarNode {
     fn eq(&self, other: &Self) -> bool {
-        self.f == other.f
+        self.cmp(other) == Ordering::Equal
     }
 }
 impl Eq for AStarNode {}
@@ -247,7 +248,11 @@ impl PartialOrd for AStarNode {
 }
 impl Ord for AStarNode {
     fn cmp(&self, other: &Self) -> Ordering {
-        other.f.cmp(&self.f) // min heap
+        other
+            .estimate
+            .total_cmp(&self.estimate)
+            .then_with(|| other.cost.total_cmp(&self.cost))
+            .then_with(|| other.key.cmp(&self.key))
     }
 }
 
@@ -349,85 +354,14 @@ impl CollisionSystem {
 
     /// A* pathfinding. Returns flat [x1,y1,x2,y2,...] waypoints or empty on failure.
     pub fn find_path(&self, sx: f32, sy: f32, ex: f32, ey: f32) -> Vec<f32> {
-        if !self.in_bounds(sx, sy) || !self.in_bounds(ex, ey) {
-            return Vec::new();
-        }
-        // Direct-path shortcut: ~50% of open-area moves skip A* entirely
-        if !self.line_blocked(sx, sy, ex, ey) {
-            return vec![sx, sy, ex, ey];
-        }
-        let g = self.grid_size;
-        let start = Cell((sx / g).floor() as i32, (sy / g).floor() as i32);
-        let goal = Cell((ex / g).floor() as i32, (ey / g).floor() as i32);
-        if start == goal {
-            return Vec::new();
-        }
-
-        let h = |c: Cell| -> i32 {
-            let dx = (c.0 - goal.0).abs();
-            let dy = (c.1 - goal.1).abs();
-            (dx + dy) * 10 - (dx.min(dy)) * 3 // chebyshev-ish heuristic
-        };
-
-        let mut open = BinaryHeap::new();
-        let mut g_score: HashMap<Cell, i32> = HashMap::new();
-        let mut came_from: HashMap<Cell, Cell> = HashMap::new();
-
-        g_score.insert(start, 0);
-        open.push(AStarNode {
-            f: h(start),
-            cell: start,
-            g: 0,
-        });
-
-        let mut expansions = 0;
-        while let Some(AStarNode { cell, g: gv, .. }) = open.pop() {
-            expansions += 1;
-            if expansions > 8192 {
-                break;
-            }
-            if cell == goal {
-                let mut path = Self::reconstruct_path(came_from, goal, self.grid_size);
-                let end = path.len();
-                path[..2].copy_from_slice(&[sx, sy]);
-                path[end - 2..].copy_from_slice(&[ex, ey]);
-                return path;
-            }
-            if gv > *g_score.get(&cell).unwrap_or(&i32::MAX) {
-                continue;
-            }
-
-            for (nb, cost) in Self::neighbors(cell) {
-                let ng = gv + cost;
-                if ng >= *g_score.get(&nb).unwrap_or(&i32::MAX) {
-                    continue;
-                }
-                let wp = if nb == goal {
-                    Vec2::new(ex, ey)
-                } else {
-                    nb.to_world(self.grid_size)
-                };
-                if !self.in_bounds(wp.x, wp.y) {
-                    continue;
-                }
-                let cp = if cell == start {
-                    Vec2::new(sx, sy)
-                } else {
-                    cell.to_world(self.grid_size)
-                };
-                if self.line_blocked(cp.x, cp.y, wp.x, wp.y) {
-                    continue;
-                }
-                g_score.insert(nb, ng);
-                came_from.insert(nb, cell);
-                open.push(AStarNode {
-                    f: ng + h(nb),
-                    cell: nb,
-                    g: ng,
-                });
-            }
-        }
-        Vec::new()
+        self.find_costed_path([sx, sy], [ex, ey], "realistic", false, |first, last, _| {
+            let dx = f64::from(last[0]) - f64::from(first[0]);
+            let dy = f64::from(last[1]) - f64::from(first[1]);
+            Some((dx.hypot(dy) / f64::from(self.grid_size), 0.0))
+        })
+        .into_iter()
+        .flatten()
+        .collect()
     }
 
     /// BFS reachable cells for movement range overlay
@@ -593,26 +527,129 @@ impl CollisionSystem {
             (Cell(cx - 1, cy - 1), diag_cost),
         ]
     }
-
-    fn reconstruct_path(came_from: HashMap<Cell, Cell>, goal: Cell, grid_size: f32) -> Vec<f32> {
-        let mut waypoints = Vec::new();
-        let mut cur = goal;
-        loop {
-            let p = cur.to_world(grid_size);
-            waypoints.push([p.x, p.y]);
-            match came_from.get(&cur) {
-                Some(&prev) => cur = prev,
-                None => break,
-            }
-        }
-        waypoints.reverse();
-        waypoints.into_iter().flatten().collect()
-    }
 }
 
 // ── Pure geometry helpers ──────────────────────────────────────────────
 
 impl CollisionSystem {
+    pub(crate) fn find_costed_path(
+        &self,
+        start_pos: [f32; 2],
+        end_pos: [f32; 2],
+        diagonal_rule: &str,
+        compare_terrain_detours: bool,
+        price: impl Fn([f32; 2], [f32; 2], f64) -> Option<(f64, f64)>,
+    ) -> Vec<[f32; 2]> {
+        if !self.in_bounds(start_pos[0], start_pos[1]) || !self.in_bounds(end_pos[0], end_pos[1]) {
+            return Vec::new();
+        }
+        let to_cell = |point: [f32; 2]| {
+            Cell(
+                (point[0] / self.grid_size).floor() as i32,
+                (point[1] / self.grid_size).floor() as i32,
+            )
+        };
+        let start = to_cell(start_pos);
+        let goal = to_cell(end_pos);
+        let position = |cell: Cell| {
+            if cell == start {
+                start_pos
+            } else if cell == goal {
+                end_pos
+            } else {
+                let point = cell.to_world(self.grid_size);
+                [point.x, point.y]
+            }
+        };
+        let lower_bound = |point: [f32; 2]| {
+            let dx = (f64::from(point[0]) - f64::from(end_pos[0])).abs();
+            let dy = (f64::from(point[1]) - f64::from(end_pos[1])).abs();
+            let units = if diagonal_rule == "realistic" {
+                dx.hypot(dy)
+            } else {
+                dx.max(dy)
+            };
+            units / f64::from(self.grid_size)
+        };
+        let blocked = |first: [f32; 2], last: [f32; 2]| {
+            self.line_blocked(first[0], first[1], last[0], last[1])
+        };
+        let direct_price = if blocked(start_pos, end_pos) {
+            None
+        } else {
+            price(start_pos, end_pos, 0.0).map(|(cost, _)| cost)
+        };
+        let direct = || direct_price.map_or_else(Vec::new, |_| vec![start_pos, end_pos]);
+        if start == goal
+            || direct_price.is_some_and(|cost| {
+                !compare_terrain_detours || cost <= lower_bound(start_pos) + 1e-9
+            })
+        {
+            return direct();
+        }
+
+        let initial = (start, 0);
+        let mut open = BinaryHeap::from([AStarNode {
+            estimate: lower_bound(start_pos),
+            cost: 0.0,
+            key: initial,
+            diagonals: 0.0,
+        }]);
+        let mut best = HashMap::from([(initial, 0.0)]);
+        let mut previous = HashMap::new();
+        for _ in 0..8192 {
+            let Some(node) = open.pop() else { break };
+            if node.cost > best[&node.key] {
+                continue;
+            }
+            if direct_price.is_some_and(|cost| node.estimate >= cost - 1e-9) {
+                break;
+            }
+            if node.key.0 == goal {
+                let mut key = node.key;
+                let mut route = vec![end_pos];
+                while key != initial {
+                    key = previous[&key];
+                    route.push(position(key.0));
+                }
+                route.reverse();
+                return route;
+            }
+            let first = position(node.key.0);
+            for (neighbor, _) in Self::neighbors(node.key.0) {
+                let last = position(neighbor);
+                if !self.in_bounds(last[0], last[1]) || blocked(first, last) {
+                    continue;
+                }
+                let Some((step, diagonals)) = price(first, last, node.diagonals) else {
+                    continue;
+                };
+                let cost = node.cost + step;
+                let estimate = cost + lower_bound(last);
+                if direct_price.is_some_and(|direct| estimate > direct + 1e-9) {
+                    continue;
+                }
+                let phase = if diagonal_rule == "alternate" {
+                    ((diagonals % 2.0 * 1e9).round() as u32) % 2_000_000_000
+                } else {
+                    0
+                };
+                let key = (neighbor, phase);
+                if cost < best.get(&key).copied().unwrap_or(f64::INFINITY) {
+                    previous.insert(key, node.key);
+                    best.insert(key, cost);
+                    open.push(AStarNode {
+                        estimate,
+                        cost,
+                        key,
+                        diagonals,
+                    });
+                }
+            }
+        }
+        direct()
+    }
+
     pub(crate) fn set_bounds(&mut self, bounds: Option<[f32; 2]>) {
         self.bounds = bounds;
     }

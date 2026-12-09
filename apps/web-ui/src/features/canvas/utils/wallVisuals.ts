@@ -44,32 +44,3 @@ export function drawDoorArc(
   ctx.stroke();
   ctx.restore();
 }
-
-// Draws a chevron at the wall midpoint indicating the allowed passage direction
-export function drawDirectionChevron(
-  ctx: CanvasRenderingContext2D,
-  sx1: number, sy1: number,
-  sx2: number, sy2: number,
-  direction: WallData['direction'],
-  color: string,
-): void {
-  if (direction === 'both') return;
-  const mx = (sx1 + sx2) / 2;
-  const my = (sy1 + sy2) / 2;
-  const wallAngle = Math.atan2(sy2 - sy1, sx2 - sx1);
-  // Perpendicular direction: right = +90°, left = -90°
-  const perpAngle = direction === 'right' ? wallAngle + Math.PI / 2 : wallAngle - Math.PI / 2;
-  const size = 7;
-  ctx.save();
-  ctx.translate(mx, my);
-  ctx.rotate(perpAngle);
-  ctx.beginPath();
-  ctx.moveTo(-size * 0.6, -size * 0.5);
-  ctx.lineTo(size * 0.6, 0);
-  ctx.lineTo(-size * 0.6, size * 0.5);
-  ctx.strokeStyle = color;
-  ctx.lineWidth = 1.5;
-  ctx.setLineDash([]);
-  ctx.stroke();
-  ctx.restore();
-}

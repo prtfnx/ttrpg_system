@@ -79,15 +79,6 @@ export const WallConfigModal: React.FC = () => {
           </select>
         </label>
 
-        <label className={styles.row}>
-          Direction
-          <select value={draft.direction} onChange={e => set('direction', e.target.value as WallDraft['direction'])}>
-            <option value="both">Both sides</option>
-            <option value="left">Left only</option>
-            <option value="right">Right only</option>
-          </select>
-        </label>
-
         <fieldset className={styles.fieldset}>
           <legend>Blocks</legend>
           {(['blocks_movement', 'blocks_light', 'blocks_sight', 'blocks_sound'] as const).map(k => (

@@ -20,7 +20,7 @@ import { useSpriteDragSync } from '../hooks/useSpriteDragSync';
 import { MultiSelectManager } from '../services';
 import fpsService from '../services/fps.service';
 import { performanceService } from '../services/performance.service';
-import { drawDirectionChevron, drawDoorArc, wallLineDash, wallLineWidth } from '../utils/wallVisuals';
+import { drawDoorArc, wallLineDash, wallLineWidth } from '../utils/wallVisuals';
 import { FloatingLayerPicker } from './FloatingLayerPicker';
 import styles from './GameCanvas.module.css';
 import {
@@ -575,11 +575,6 @@ export const GameCanvas: React.FC = () => {
           // Door arc at midpoint
           if (wallData?.is_door) {
             drawDoorArc(ctx, s1[0], s1[1], s2[0], s2[1], wallData.door_state);
-          }
-
-          // Direction chevron at midpoint
-          if (wallData?.direction && wallData.direction !== 'both') {
-            drawDirectionChevron(ctx, s1[0], s1[1], s2[0], s2[1], wallData.direction, baseColor);
           }
 
           // Endpoint circles when selected or hovered

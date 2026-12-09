@@ -5,7 +5,6 @@ import {
   wallLineDash,
   doorIndicatorColor,
   drawDoorArc,
-  drawDirectionChevron,
 } from '../wallVisuals';
 
 const makeWall = (overrides: Partial<WallData> = {}): WallData => ({
@@ -111,34 +110,6 @@ describe('drawDoorArc', () => {
   it('resets dash before drawing', () => {
     const ctx = makeMockCtx();
     drawDoorArc(ctx, 0, 0, 100, 0, 'locked');
-    expect(ctx.setLineDash).toHaveBeenCalledWith([]);
-  });
-});
-
-describe('drawDirectionChevron', () => {
-  it('does nothing for direction "both"', () => {
-    const ctx = makeMockCtx();
-    drawDirectionChevron(ctx, 0, 0, 100, 0, 'both', '#fff');
-    expect(ctx.save).not.toHaveBeenCalled();
-  });
-
-  it('draws for direction "right"', () => {
-    const ctx = makeMockCtx();
-    drawDirectionChevron(ctx, 0, 0, 100, 0, 'right', '#fff');
-    expect(ctx.save).toHaveBeenCalled();
-    expect(ctx.stroke).toHaveBeenCalled();
-    expect(ctx.restore).toHaveBeenCalled();
-  });
-
-  it('draws for direction "left"', () => {
-    const ctx = makeMockCtx();
-    drawDirectionChevron(ctx, 0, 0, 100, 0, 'left', 'rgba(255,0,0,1)');
-    expect(ctx.strokeStyle).toBe('rgba(255,0,0,1)');
-  });
-
-  it('resets dash to solid', () => {
-    const ctx = makeMockCtx();
-    drawDirectionChevron(ctx, 0, 0, 100, 0, 'left', '#fff');
     expect(ctx.setLineDash).toHaveBeenCalledWith([]);
   });
 });

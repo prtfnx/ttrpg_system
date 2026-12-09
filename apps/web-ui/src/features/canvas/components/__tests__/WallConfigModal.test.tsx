@@ -43,6 +43,7 @@ describe('WallConfigModal', () => {
     render(<WallConfigModal />);
     dispatchWallDrawn();
     expect(screen.getByRole('dialog', { name: 'New Wall Segment' })).toBeInTheDocument();
+    expect(screen.queryByRole('combobox', { name: 'Direction' })).not.toBeInTheDocument();
   });
 
   it('Cancel button closes the modal', () => {
@@ -100,7 +101,7 @@ describe('WallConfigModal', () => {
     fireEvent.click(screen.getByText('Place Wall'));
     expect(mockAddWall).not.toHaveBeenCalled();
     expect(mockProtocol.createWall).toHaveBeenCalledWith(
-      expect.objectContaining({ x1: 10, y1: 20, x2: 30, y2: 40 })
+      expect.objectContaining({ x1: 10, y1: 20, x2: 30, y2: 40, direction: 'both' })
     );
     expect(mockProtocol.createWall).not.toHaveBeenCalledWith(
       expect.objectContaining({ wall_id: expect.anything(), table_id: expect.anything() })

@@ -314,9 +314,9 @@ vision, or wall changes.
   while vision remains active. The history is browser-session state, is cleared
   when the mode or service stops, and is not persisted to the server or restored
   after reload.
-- `direction` is persisted and shown in the wall UI, but lighting and vision
-  currently treat every blocking segment as two-sided. Movement and sound
-  flags belong to other systems and do not affect these render passes.
+- Movement, lighting, and vision treat blocking wall segments as two-sided.
+  Saved `direction` values remain part of the legacy data contract. The editor
+  places two-sided walls and displays the effective wall behavior.
 - Remote light metadata updates reconcile color, intensity, radius, and enabled
   state onto the existing WASM light. Enabled state uses an idempotent setter,
   so replayed updates cannot invert the light.

@@ -4,7 +4,7 @@ Audience: contributors reviewing server, React and Rust/WASM correctness.
 
 Status: current.
 
-Last source audit: 2026-12-02
+Last source audit: 2026-12-09
 
 The 17 November review found 20 concrete defects across command authority,
 state restoration, movement, public state projection and rendering. The table
@@ -66,9 +66,10 @@ Read [Battle flow](BATTLE_FLOW.md), [Combat commands](reference/COMBAT_COMMANDS.
   prompts. Automation uses structured melee actions and NPC-versus-party hostility.
   Explicit factions, non-damage reactions and stepwise partial movement spending
   remain separate rules work; the current move completes atomically.
-- Movement previews are estimates checked again by the server. Search is
-  bounded and does not optimize terrain cost. The movement control shows cost
-  and destination; it has no range heatmap or automatic Dash purchase.
+- Movement previews are estimates checked again by the server. The bounded
+  search compares routes using difficult terrain and diagonal costs. The
+  movement control shows cost and destination. A range heatmap and automatic
+  Dash purchase remain separate work.
 - Read-only geometry protects editing authority and sprite metadata. Boundaries
   delivered to a player's browser are inspectable by that player.
 - Plans now recover from tab-local session storage after reload. Recovery is
@@ -300,3 +301,18 @@ Validation passed 392 focused server tests, including a database restore and
 receipt replay regression, 3599 frontend tests and all 707 shared-core tests.
 Ruff, Mypy, Pyright, TypeScript, changed-file ESLint and Stylelint, protocol
 binding freshness and current documentation checks passed.
+
+## Movement and environment follow-up, 9 December 2026
+
+Live terrain and cover edits participate in the combat transaction. The
+review follow-up guards Revert for commands that move tokens or settle
+reactions, reloads an active table after a combat resync receipt, and
+validates the same integer endpoint that authenticated movement stores.
+Full cover rejects execution before resources are spent. A shared 8,192-cell
+terrain limit keeps authoritative maps usable by the browser planner.
+Wall tools expose the implemented two-sided behavior.
+
+The WASM planner and full server validator compare collision-free routes
+using the same crossed-cell and diagonal cost rules used for route validation.
+Atomic undo of token movement, persistent combat aftermath, and one-way wall
+mechanics remain future design phases.

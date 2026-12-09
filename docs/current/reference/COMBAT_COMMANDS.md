@@ -5,7 +5,7 @@ Audience: contributors changing combat mutations or combat UI send paths.
 Status: partial. This page catalogs the current command model and command
 types. Use source code for exact payload validation.
 
-Last source audit: 2026-12-08
+Last source audit: 2026-12-09
 
 ## Source of truth
 
@@ -350,7 +350,8 @@ duplicate receipt leaves the table untouched. Environment edits are reversed
 with an explicit terrain or cover command.
 
 Terrain modes are `add`, `remove`, and `clear`. Cell coordinates are signed
-32-bit integer column and row pairs. Cover edits require validated zone
+32-bit integer column and row pairs. Additions cannot raise a table above
+8,192 cells. Removal and clearing remain available on legacy oversized maps. Cover edits require validated zone
 geometry. Outside combat, individual environment edits retain table-only
 persistence.
 
@@ -426,7 +427,7 @@ encounter actor's saved `actor_actions` entries. Each entry has a name and a
 stored `attack_bonus`; spells derive attack bonus and save DC from the encounter
 actor. A saving-throw definition also requires a full ability name and may set
 `save_half`. Spell level, concentration and a bounded target limit are explicit
-metadata. Only ordinary action-cost entries are automated in this version.
+metadata. Structured attacks and spells can spend a regular action or a bonus action.
 
 Definitions receive a content-derived `action_id` covering their resolved
 mechanics. Unsupported/descriptive compendium entries remain for DM manual
@@ -443,7 +444,10 @@ An attack command supplies `actor_id`, `target_id`, and `action_id`; a spell use
 The server always loads the encounter table, including the staged movement draft
 inside a batch. Missing token geometry, invalid units, excess/duplicate/hidden
 player targets, closed sight-blocking walls and out-of-range targets are rejected
-before spending actions, reactions, slots, or concentration. Range uses table
+before spending actions, reactions, slots, or concentration. When cover is
+enforced, full cover also rejects a target before spending. Cover zones count
+boundary contact and containment consistently across their supported shapes.
+Range uses table
 units converted to feet and token positions, with no extra range allowance.
 **Enforce range** and **Enforce cover** use the current session rules. Turning
 range off skips the distance limit for attacks and spells. Opportunity attacks

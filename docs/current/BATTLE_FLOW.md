@@ -1,6 +1,6 @@
 # Battle flow
 
-Last source audit: 2026-12-08
+Last source audit: 2026-12-09
 
 Battle flow is command-oriented now. React can help the user plan a turn, and
 Rust/WASM can draw previews, but the server is the only place that accepts
@@ -333,8 +333,11 @@ The server records:
 - a journal row in `combat_actions`.
 
 The current encounter snapshot is updated after each accepted command. This
-allows mid-round restore and durable DM revert. For authenticated movement,
-token positions, the journal entry, and the encounter snapshot commit together.
+allows mid-round restore and durable DM revert for encounter-only changes.
+Revert rejects token movement, batches containing it, and reaction settlement.
+Send Revert on its own. For authenticated movement, token positions, the journal
+entry, and the encounter snapshot commit together. A client receiving an accepted
+receipt with a resync hint reloads the encounter table when it is active.
 A known persistence failure restores the previous live state. An uncertain
 commit quarantines further mutations until durable receipt reconciliation.
 Legacy direct callers that supply a movement callback own its persistence.
@@ -384,7 +387,10 @@ encounter table. Terrain uses zero-based grid columns and rows. The panel
 also adds or removes cover zones in table pixels. A rectangle uses
 `x, y, width, height`, a circle uses `x, y, radius`, and a polygon uses
 space-separated `x,y` pairs. During a pending opportunity attack, resolve or
-cancel the reaction before editing the map.
+cancel the reaction before editing the map. Each table supports up to 8,192
+difficult terrain cells. DMs can remove or clear terrain on older tables above
+the limit. Previewing movement with terrain enforcement pauses on those tables
+until the terrain fits.
 
 Send one terrain or cover command per envelope. During combat it must target
 the encounter table. Each accepted edit advances the encounter version and
@@ -582,8 +588,9 @@ turn controls remain governed by their own permissions. The planner closes an
 ineligible move preview and keeps the draft available to inspect or stop.
 
 The control displays the computed cost and destination. Confirmation queues the
-same snapped (or free-mode) endpoint and path; it does not resubmit the raw click.
-Exact source/destination coordinates survive the float32 WASM boundary. Further
+same snapped or free-mode endpoint and path. The browser snaps when applicable,
+then converts to the integer pixel position used by storage before pricing the
+route in WASM. The server validates that canonical endpoint. Further
 queued movement starts from that actor's previous queued endpoint and deducts
 its estimated cost. The queue compares only the current actor and table's
 planned spending against that actor's remaining movement. A movement preview
@@ -592,12 +599,13 @@ Turn, scene and rule changes discard incompatible previews. This control has
 no automatic Dash purchase or movement-range heatmap.
 
 Python and Rust measure each crossed terrain cell and carry alternating diagonal
-costs across waypoints. Terrain sampling and path search each have an 8192-step
-budget; exceeding a budget rejects the preview or command. The server recomputes
-cost and legality at submission and clamps only sub-microfoot rounding residue.
-Search provides a collision-free route when found within its budget; it does
-not optimize route cost for terrain. Client previews remain estimates and may
-be rejected if state changes before submission.
+costs across waypoints. Both the browser planner and the full server validator
+use bounded search when generating a route. They compare a direct route with detours priced
+under the current terrain and diagonal rules. Within the 8,192-expansion budget,
+the search can return a cheaper route around difficult terrain. A valid direct
+route remains available if the search budget runs out. The lightweight server
+validator checks the submitted path without searching. The server recomputes
+cost and legality and rejects plans that conflict with current state.
 
 
 ## Reaction windows during a plan

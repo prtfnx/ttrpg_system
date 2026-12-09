@@ -736,6 +736,9 @@ export class WebClientProtocol {
       if (data?.sequence_id != null && !environmentEdit) {
         emitProtocolEvent('sprite-action-confirmed', { actionId: String(data.sequence_id) });
       }
+      if (data.resync_required && data.combat?.table_id) {
+        this.resynchronizeTable(data.combat.table_id);
+      }
     });
     this.registerHandler(MessageType.ACTION_REJECTED, async (m) => {
       const data = parseCombatMessage(m, MessageType.ACTION_REJECTED).data;

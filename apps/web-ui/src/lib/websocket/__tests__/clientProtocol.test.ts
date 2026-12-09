@@ -1536,6 +1536,27 @@ describe('WebClientProtocol', () => {
       expect(usePlanningStore.getState().isPlanningMode).toBe(true);
     });
 
+    it('requests the active table snapshot after an accepted combat result requires resync', async () => {
+      const p = makeProtocol();
+      const socket = makeOpenWs(p);
+      const combat = { combat_id: 'encounter', table_id: 'table-abc', round_number: 1,
+        current_turn_index: 0, combatants: [] };
+      const result = { accepted: true, sequence_id: 44, applied: [], resync_required: true };
+      try {
+        await dispatch(p, 'action_result', { ...result, combat: { ...combat, table_id: 'elsewhere' } });
+        expect(socket.send).not.toHaveBeenCalled();
+
+        await dispatch(p, 'action_result', { ...result, combat });
+        await dispatch(p, 'action_result', { ...result, combat });
+        expect(socket.send).toHaveBeenCalledTimes(1);
+        expect(JSON.parse(socket.send.mock.calls[0][0])).toMatchObject({
+          type: 'table_request', data: { table_id: 'table-abc' },
+        });
+      } finally {
+        p.disconnect();
+      }
+    });
+
     it('matching acknowledgements clear only the submitted actions', async () => {
       const p = makeProtocol();
       usePlanningStore.setState({ queue: [], isPlanningMode: true, pendingSubmission: null });

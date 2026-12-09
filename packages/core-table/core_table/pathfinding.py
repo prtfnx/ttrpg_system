@@ -277,34 +277,48 @@ class PathfindingSystem:
         total = diagonal_count = 0.0
         intervals = 0
         for first, last in zip(path, path[1:]):
-            breaks = {0.0, 1.0}
-            if difficult_cells:
-                for axis in (0, 1):
-                    low, high = sorted((first[axis], last[axis]))
-                    lower, upper = math.floor(low / grid_size), math.floor(high / grid_size)
-                    if upper - lower > 8192:
-                        raise ValueError('Movement terrain sampling budget exceeded')
-                    if first[axis] != last[axis]:
-                        for boundary in range(lower + 1, upper + 1):
-                            t = (boundary * grid_size - first[axis]) / (last[axis] - first[axis])
-                            if 0 < t < 1:
-                                breaks.add(t)
-            ordered = sorted(breaks)
-            intervals += len(ordered) - 1
+            cost, diagonal_count, samples = PathfindingSystem._movement_segment(
+                first, last, grid_size, diagonal_rule, difficult_cells, diagonal_count,
+            )
+            total += cost * feet_per_cell
+            intervals += samples
             if intervals > 8192:
                 raise ValueError('Movement terrain sampling budget exceeded')
-            for begin, finish in zip(ordered, ordered[1:]):
-                dx = abs(last[0] - first[0]) * (finish - begin) / grid_size
-                dy = abs(last[1] - first[1]) * (finish - begin) / grid_size
-                diagonal = min(dx, dy)
-                cells = math.hypot(dx, dy) if diagonal_rule == 'realistic' else max(dx, dy)
-                if diagonal_rule == 'alternate':
-                    cells += math.floor((diagonal_count + diagonal) / 2 + 1e-9) - math.floor(diagonal_count / 2 + 1e-9)
-                diagonal_count += diagonal
-                middle = (begin + finish) / 2
-                midpoint = tuple(math.floor((first[axis] + (last[axis] - first[axis]) * middle) / grid_size) for axis in (0, 1))
-                total += cells * feet_per_cell * (2 if midpoint in difficult_cells else 1)
         return round(total, 9)
+
+    @staticmethod
+    def _movement_segment(first, last, grid_size, diagonal_rule, difficult_cells, diagonal_count):
+        """Price an edge in cell units and carry the alternating diagonal count."""
+        dx, dy = last[0] - first[0], last[1] - first[1]
+        breaks = {0.0, 1.0}
+        if difficult_cells:
+            for offset, delta in ((first[0], dx), (first[1], dy)):
+                if delta == 0:
+                    continue
+                lo, hi = sorted((offset, offset + delta))
+                lower, upper = math.floor(lo / grid_size), math.floor(hi / grid_size)
+                if upper - lower > 8192:
+                    raise ValueError('Movement terrain sampling budget exceeded')
+                for boundary in range(lower + 1, upper + 1):
+                    at = (boundary * grid_size - offset) / delta
+                    if 0 < at < 1:
+                        breaks.add(at)
+        ordered = sorted(breaks)
+        if len(ordered) - 1 > 8192:
+            raise ValueError('Movement terrain sampling budget exceeded')
+        total = 0.0
+        for begin, finish in zip(ordered, ordered[1:]):
+            fraction = (finish - begin) / grid_size
+            x, y = abs(dx) * fraction, abs(dy) * fraction
+            diagonal = min(x, y)
+            cells = math.hypot(x, y) if diagonal_rule == 'realistic' else max(x, y)
+            if diagonal_rule == 'alternate':
+                cells += math.floor((diagonal_count + diagonal) / 2 + 1e-9) - math.floor(diagonal_count / 2 + 1e-9)
+            diagonal_count += diagonal
+            middle = (begin + finish) / 2
+            midpoint = (math.floor((first[0] + dx * middle) / grid_size), math.floor((first[1] + dy * middle) / grid_size))
+            total += cells * (2 if midpoint in difficult_cells else 1)
+        return total, diagonal_count, len(ordered) - 1
 
     @staticmethod
     def find_path_astar(
@@ -317,10 +331,19 @@ class PathfindingSystem:
         grid_bounds: Optional[tuple] = None,  # (max_cols, max_rows) in cells, inclusive
         diagonal_rule: str = "standard",
         spatial_hash: Optional['SpatialHashGrid'] = None,
+        *,
+        difficult_cells: Collection[tuple[int, int]] = (),
+        cell_distance: float = 5.0,
+        distance_unit: str = 'ft',
+        table_bounds: tuple[float, float] | None = None,
+        allow_negative: bool = False,
     ) -> Optional[list[tuple]]:
         """A* on grid. Returns waypoints in pixel space or None if unreachable."""
+        if not math.isfinite(grid_size) or grid_size <= 0 or not all(math.isfinite(value) for value in (*start, *end)):
+            return None
+
         def to_cell(pt):
-            return (int(pt[0] / grid_size), int(pt[1] / grid_size))
+            return (math.floor(pt[0] / grid_size), math.floor(pt[1] / grid_size))
 
         def to_px(cell):
             return (cell[0] * grid_size + grid_size / 2, cell[1] * grid_size + grid_size / 2)
@@ -328,82 +351,93 @@ class PathfindingSystem:
         start_c = to_cell(start)
         end_c = to_cell(end)
 
-        def in_bounds(cell):
+        def in_bounds(cell, point):
             cx, cy = cell
-            if cx < 0 or cy < 0:
+            if not all(math.isfinite(value) and abs(value) <= 10_000_000 for value in point):
+                return False
+            if table_bounds is not None:
+                return all(0 <= value < limit for value, limit in zip(point, table_bounds))
+            if not allow_negative and (cx < 0 or cy < 0):
                 return False
             if grid_bounds:
                 return cx <= grid_bounds[0] and cy <= grid_bounds[1]
             return True
 
-        if not in_bounds(start_c) or not in_bounds(end_c):
+        if not in_bounds(start_c, start) or not in_bounds(end_c, end):
             return None
 
+        feet_per_cell = cell_distance / 0.3048 if distance_unit == 'm' else cell_distance
+        cost_limit = max_distance / feet_per_cell if max_distance is not None else math.inf
+
+        def edge_cost(first, last, diagonals=0.0):
+            return PathfindingSystem._movement_segment(first, last, grid_size, diagonal_rule, difficult_cells, diagonals)
+
+        def blocked(first, last):
+            return (PathfindingSystem.is_path_blocked_by_walls(first, last, walls, spatial_hash)
+                    or PathfindingSystem.is_path_blocked_by_obstacles(first, last, obstacles, exclude_entity_id, spatial_hash))
+
+        def lower_bound(point):
+            dx, dy = abs(point[0] - end[0]), abs(point[1] - end[1])
+            return (math.hypot(dx, dy) if diagonal_rule == 'realistic' else max(dx, dy)) / grid_size
+
+        direct = None
+        if not blocked(start, end):
+            try:
+                price, _, _ = edge_cost(start, end)
+            except ValueError:
+                price = math.inf
+            if math.isfinite(price) and price <= cost_limit + 1e-9:
+                direct = [start, end]
+                if not difficult_cells or price <= lower_bound(start) + 1e-9:
+                    return direct
+                cost_limit = min(cost_limit, price)
         if start_c == end_c:
-            return [start, end]
+            return direct
 
-        # Direct-path shortcut — skip A* if line of sight is clear
-        if not PathfindingSystem.is_path_blocked_by_walls(start, end, walls, spatial_hash) and \
-                not PathfindingSystem.is_path_blocked_by_obstacles(start, end, obstacles, exclude_entity_id, spatial_hash):
-            return [start, end]
-
-        open_set = [(0.0, start_c)]
+        # An alternating diagonal changes future edge costs even at the same cell.
+        initial = (start_c, 0)
+        open_set = [(lower_bound(start), 0.0, initial, 0.0)]
         came_from: dict = {}
-        g: dict = {start_c: 0.0}
-
-        def h(c):
-            return max(abs(c[0] - end_c[0]), abs(c[1] - end_c[1])) * 5
-
-        visited: set = set()
-
-        while open_set and len(visited) < 8192:
-            _, current = heapq.heappop(open_set)
-            if current in visited:
+        best = {initial: 0.0}
+        for _ in range(8192):
+            if not open_set:
+                break
+            estimate, cost, current, diagonals = heapq.heappop(open_set)
+            if cost > best[current]:
                 continue
-            visited.add(current)
+            if estimate > cost_limit + 1e-9 or (direct is not None and estimate >= cost_limit - 1e-9):
+                break
+            cell, _phase = current
+            if cell == end_c:
+                path = [end]
+                while current != initial:
+                    current = came_from[current]
+                    path.append(start if current[0] == start_c else to_px(current[0]))
+                return list(reversed(path))
 
-            if current == end_c:
-                # Reconstruct
-                path = []
-                node = current
-                while node in came_from:
-                    path.append(to_px(node))
-                    node = came_from[node]
-                path.append(start)
-                path.reverse()
-                path[-1] = end
-                return path
-
-            cx, cy = current
+            cx, cy = cell
+            point = start if cell == start_c else to_px(cell)
             for dx in (-1, 0, 1):
                 for dy in (-1, 0, 1):
                     if dx == 0 and dy == 0:
                         continue
                     nb = (cx + dx, cy + dy)
-                    if not in_bounds(nb) or nb in visited:
+                    neighbor = end if nb == end_c else start if nb == start_c else to_px(nb)
+                    if not in_bounds(nb, neighbor) or blocked(point, neighbor):
                         continue
-                    nb_px = to_px(nb)
-                    cur_px = to_px(current)
-                    # Collision check on the step segment
-                    if walls and PathfindingSystem.is_path_blocked_by_walls(cur_px, nb_px, walls, spatial_hash):
+                    step, count, _ = edge_cost(point, neighbor, diagonals)
+                    new_cost = cost + step
+                    estimate = new_cost + lower_bound(neighbor)
+                    if estimate > cost_limit + 1e-9:
                         continue
-                    if obstacles and PathfindingSystem.is_path_blocked_by_obstacles(
-                        cur_px, nb_px, obstacles, exclude_entity_id, spatial_hash
-                    ):
-                        continue
-                    # Cost per step consistent with get_movement_cost rules:
-                    # realistic=sqrt(2)*5, standard/alternate=Chebyshev 5ft
-                    is_diag = dx != 0 and dy != 0
-                    step = 5 * (math.sqrt(2) if (is_diag and diagonal_rule == 'realistic') else 1)
-                    new_g = g[current] + step
-                    if max_distance and new_g > max_distance:
-                        continue
-                    if new_g < g.get(nb, float('inf')):
-                        g[nb] = new_g
-                        came_from[nb] = current
-                        heapq.heappush(open_set, (new_g + h(nb), nb))
+                    phase = round((count % 2) * 1_000_000_000) % 2_000_000_000 if diagonal_rule == 'alternate' else 0
+                    key = (nb, phase)
+                    if new_cost < best.get(key, math.inf):
+                        best[key] = new_cost
+                        came_from[key] = current
+                        heapq.heappush(open_set, (estimate, new_cost, key, count))
 
-        return None  # unreachable
+        return direct
 
     @staticmethod
     def get_reachable_cells(

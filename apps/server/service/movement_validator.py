@@ -71,6 +71,7 @@ class MovementValidator:
         sh = SpatialHashGrid.build(walls, obstacles, table.grid_cell_px) if walls or obstacles else None
 
         # Build or accept path
+        difficult_cells = getattr(table, 'difficult_terrain_cells', ()) if self.rules.enforce_difficult_terrain else ()
         path = None
         if client_path:
             path, path_error = self._validate_client_path(
@@ -82,28 +83,16 @@ class MovementValidator:
             if path_error:
                 return MovementResult(valid=False, reason=path_error)
         if not path:
-            if walls or obstacles:
-                # Fast path: if direct line of sight is clear, skip expensive A*
-                direct_blocked = False
-                if walls and PathfindingSystem.is_path_blocked_by_walls(from_pos, to_pos, walls, sh):
-                    direct_blocked = True
-                if not direct_blocked and obstacles and PathfindingSystem.is_path_blocked_by_obstacles(
-                    from_pos, to_pos, obstacles, entity_id, sh
-                ):
-                    direct_blocked = True
-
-                if direct_blocked:
-                    path = PathfindingSystem.find_path_astar(
-                        from_pos, to_pos, walls, obstacles,
-                        grid_size=table.grid_cell_px,
-                        exclude_entity_id=entity_id,
-                        grid_bounds=None if self.allow_out_of_bounds else self._astar_grid_bounds(table, table.grid_cell_px),
-                        spatial_hash=sh,
-                    )
-                    if path is None:
-                        return MovementResult(valid=False, reason="No clear path to destination")
-                else:
-                    path = [from_pos, to_pos]
+            if walls or obstacles or difficult_cells:
+                path = PathfindingSystem.find_path_astar(
+                    from_pos, to_pos, walls, obstacles,
+                    grid_size=table.grid_cell_px, exclude_entity_id=entity_id, spatial_hash=sh,
+                    table_bounds=None if self.allow_out_of_bounds else (table.width, table.height),
+                    allow_negative=self.allow_out_of_bounds, diagonal_rule=self.rules.diagonal_movement_rule,
+                    difficult_cells=difficult_cells,
+                )
+                if path is None:
+                    return MovementResult(valid=False, reason="No clear path to destination")
             else:
                 path = [from_pos, to_pos]
 
@@ -130,8 +119,7 @@ class MovementValidator:
                     diagonal_rule=self.rules.diagonal_movement_rule,
                     cell_distance=getattr(table, 'cell_distance', 5.0),
                     distance_unit=getattr(table, 'distance_unit', 'ft'),
-                    difficult_cells=getattr(table, 'difficult_terrain_cells', ())
-                    if self.rules.enforce_difficult_terrain else (),
+                    difficult_cells=difficult_cells,
                 )
             except ValueError as exc:
                 return MovementResult(valid=False, reason=str(exc))
@@ -200,14 +188,6 @@ class MovementValidator:
             and table.height > 0
             and 0 <= pos[0] < table.width
             and 0 <= pos[1] < table.height
-        )
-
-    @staticmethod
-    def _astar_grid_bounds(table, grid: float) -> tuple[int, int]:
-        """Convert pixel dimensions to inclusive cell-center bounds for A*."""
-        return (
-            math.floor((table.width - grid / 2) / grid),
-            math.floor((table.height - grid / 2) / grid),
         )
 
     @staticmethod

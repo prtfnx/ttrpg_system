@@ -2,6 +2,19 @@ import pytest
 from core_table.pathfinding import PathfindingSystem
 
 
+@pytest.mark.parametrize('rule,expected', [('standard', 20), ('alternate', 25), ('realistic', 24.142135624)])
+def test_path_search_prices_terrain_and_carries_alternating_diagonals(rule, expected):
+    start, end = (25, 25), (225, 25)
+    terrain = {(1, 0), (2, 0), (3, 0)}
+    direct = PathfindingSystem.get_path_movement_cost([start, end], 50, rule, difficult_cells=terrain)
+    route = PathfindingSystem.find_path_astar(
+        start, end, [], [], 50, diagonal_rule=rule, difficult_cells=terrain, table_bounds=(300, 150),
+    )
+    assert route and route[0] == start and route[-1] == end
+    assert direct == 35
+    assert PathfindingSystem.get_path_movement_cost(route, 50, rule, difficult_cells=terrain) == pytest.approx(expected)
+
+
 def test_segments_cross():
     assert PathfindingSystem.line_segments_intersect(0, 0, 10, 10, 0, 10, 10, 0)
 

@@ -34,8 +34,22 @@ def make_table(width=1000, height=1000, grid_cell_px=50.0, walls=None, entities=
     t.distance_unit = 'ft'
     t.walls = walls or {}
     t.entities = entities or {}
+    t.difficult_terrain_cells = set()
     t.find_entity_by_sprite_id.return_value = None
     return t
+
+
+def test_full_validation_finds_a_cheaper_terrain_route_and_prices_supplied_paths_as_given():
+    table = make_table(width=300, height=150)
+    table.difficult_terrain_cells = {(1, 0), (2, 0), (3, 0)}
+    validator = MovementValidator(make_rules(movement_mode='free'))
+    start, end = (25, 25), (225, 25)
+    actor = Combatant('sprite', 30)
+
+    generated = validator.validate('sprite', start, end, table, combatant=actor)
+    assert generated.valid and generated.movement_cost == 20
+    explicit = validator.validate('sprite', start, end, table, combatant=actor, client_path=[start, end])
+    assert not explicit.valid and 'Insufficient movement' in explicit.reason
 
 
 class FakeWall:
@@ -264,7 +278,7 @@ def test_direct_los_blocked_triggers_astar():
         assert len(r.valid_path) > 2  # A* produced a multi-step path
 
 
-def test_astar_receives_cell_bounds_derived_from_pixel_dimensions():
+def test_astar_receives_exact_pixel_bounds():
     rules = make_rules(walls_block_movement=True, obstacles_block_movement=False)
     wall = FakeWall(100, 0, 100, 500)
     table = make_table(width=1000, height=750, grid_cell_px=50, walls={'w1': wall})
@@ -274,7 +288,7 @@ def test_astar_receives_cell_bounds_derived_from_pixel_dimensions():
         result = validator.validate('e1', (25, 250), (200, 250), table)
 
     assert not result.valid
-    assert find_path.call_args.kwargs['grid_bounds'] == (19, 14)
+    assert find_path.call_args.kwargs['table_bounds'] == (1000, 750)
 
 
 def test_validate_lightweight_clear_path():

@@ -728,7 +728,7 @@ class _CombatMixin(_ProtocolBase):
         from service.combat_engine import CombatEngine
         from service.movement_validator import MovementValidator
 
-        validator = MovementValidator(rules, is_dm=is_dm(actor_role))
+        validator = MovementValidator(rules, is_dm=is_dm(actor_role), integer_destination=draft is not None)
         tier = getattr(rules, "server_validation_tier", "lightweight")
         from_pos = (float(old_position.get("x", 0)), float(old_position.get("y", 0)))
         to_pos = (float(new_position.get("x", 0)), float(new_position.get("y", 0)))
@@ -771,6 +771,7 @@ class _CombatMixin(_ProtocolBase):
             "path": result.valid_path,
             "opportunity_attack_triggers": triggers,
             "opportunity_attacks_enabled": mode_str == "fight" and rules.opportunity_attacks_enabled,
+            "enforce_cover": rules.enforce_cover is not False,
             "reaction_timeout_seconds": rules.opportunity_attack_timeout_sec,
         }
 

@@ -46,7 +46,7 @@ def _table_at(table, mover, point):
     return copied
 
 
-def eligible_triggers(state, table, mover, path):
+def eligible_triggers(state, table, mover, path, *, enforce_cover=False):
     if mover.is_disengaging or not mover.can_move():
         return []
     candidates = [
@@ -88,7 +88,7 @@ def eligible_triggers(state, table, mover, path):
                     if action.range_ft != reach:
                         continue
                     try:
-                        validate_targets(actor, [mover], scene, action, "owner")
+                        validate_targets(actor, [mover], scene, action, "owner", enforce_cover=enforce_cover)
                         allowed.append(action.action_id)
                     except ActionCommandRejected:
                         continue

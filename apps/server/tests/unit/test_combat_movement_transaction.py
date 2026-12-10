@@ -174,6 +174,17 @@ async def test_movement_does_not_overwrite_durable_stats_from_another_owner(game
         assert (row.hp, row.position_x) == (17, 150)
 
 
+async def test_combat_prices_the_integer_endpoint_it_persists(game):
+    response = await game.command([game.move(target=150.75, path=[[100, 100], [150.75, 100]])])
+    assert response.type == MessageType.ACTION_RESULT, response.data
+    move = response.data["applied"][0]["result"]
+    assert move["to"] == {"x": 150, "y": 100}
+    assert move["cost_ft"] == 5.0
+    assert game.hero.position == (150, 100)
+    with game.factory() as db:
+        assert db.query(models.Entity).filter_by(sprite_id="hero").one().position_x == 150
+
+
 async def test_cell_movement_persists_the_validated_endpoint_and_cost(game):
     game.proto._rules_cache[game.code][0].movement_mode = "cell"
     response = await game.command([game.move(from_x=-100, from_y=-100)])

@@ -6,7 +6,7 @@ from dataclasses import replace
 import pytest
 from core_table.combat import Combatant, CombatPhase, CombatState
 from core_table.conditions import ActiveCondition, ConditionType
-from core_table.table import VirtualTable
+from core_table.table import CoverZone, VirtualTable
 from service.attack_resolver import AttackResult
 from service.combat_actions import available_combat_actions
 from service.combat_command_service import CombatCommandContext, CombatCommandService
@@ -263,6 +263,14 @@ def test_path_can_enter_and_leave_reach_and_disengage_suppresses_it(game):
     assert eligible_triggers(state, table, mover, path)
     mover.is_disengaging = True
     assert eligible_triggers(state, table, mover, path) == []
+
+
+def test_full_cover_suppresses_attack_prompts_when_cover_is_enabled(game):
+    table, state, mover, *_ = game
+    table.cover_zones = [CoverZone('cover', 'rect', [40, 10, 20, 30], 'full')]
+    path = [[50, 25], [175, 25]]
+    assert eligible_triggers(state, table, mover, path, enforce_cover=False)
+    assert not eligible_triggers(state, table, mover, path, enforce_cover=True)
 
 
 def test_friendly_and_incapacitated_reactors_do_not_trigger(game):

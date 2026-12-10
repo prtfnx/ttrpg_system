@@ -32,9 +32,10 @@ class MovementResult:
 class MovementValidator:
     """Server-side movement validation using active SessionRules and table state."""
 
-    def __init__(self, rules: SessionRules, *, is_dm: bool = False):
+    def __init__(self, rules: SessionRules, *, is_dm: bool = False, integer_destination: bool = False):
         self.rules = rules
         self.allow_out_of_bounds = rules.allows_out_of_bounds(is_dm=is_dm)
+        self.integer_destination = integer_destination
 
     def validate(
         self,
@@ -51,6 +52,9 @@ class MovementValidator:
             to_pos = self._snap_to_cell(to_pos, table.grid_cell_px)
         if not self.allow_out_of_bounds and not self._is_within_table(to_pos, table):
             return MovementResult(valid=False, reason="Outside table bounds")
+        requested_end = to_pos
+        if self.integer_destination:
+            to_pos = (math.trunc(to_pos[0]), math.trunc(to_pos[1]))
 
         walls = []
         if self.rules.walls_block_movement:
@@ -79,6 +83,7 @@ class MovementValidator:
                 from_pos,
                 to_pos,
                 table,
+                requested_end=requested_end,
             )
             if path_error:
                 return MovementResult(valid=False, reason=path_error)
@@ -206,6 +211,8 @@ class MovementValidator:
         from_pos: tuple,
         to_pos: tuple,
         table,
+        *,
+        requested_end: tuple,
     ) -> tuple[Optional[list[tuple[float, float]]], str]:
         """Validate an untrusted client route before collision and cost checks."""
         if len(client_path) < 2:
@@ -229,10 +236,13 @@ class MovementValidator:
                 return None, "Movement path leaves table bounds"
             path.append(normalized)
 
-        if not self._positions_match(path[0], from_pos):
+        supplied_start = tuple(map(math.trunc, path[0])) if self.integer_destination else path[0]
+        if not self._positions_match(supplied_start, from_pos):
             return None, "Movement path does not start at the token position"
-        if not self._positions_match(path[-1], to_pos):
+        if not (self._positions_match(path[-1], to_pos) or self._positions_match(path[-1], requested_end)):
             return None, "Movement path does not end at the destination"
+        # Use the admitted anchors for collision, cost, reactions and persistence.
+        path[0], path[-1] = from_pos, to_pos
         return path, ""
 
     @staticmethod
@@ -282,6 +292,9 @@ class MovementValidator:
 
         if not self.allow_out_of_bounds and not self._is_within_table(to_pos, table):
             return MovementResult(valid=False, reason="Outside table bounds")
+        requested_end = to_pos
+        if self.integer_destination:
+            to_pos = (math.trunc(to_pos[0]), math.trunc(to_pos[1]))
 
         walls, obstacles = self._get_walls_and_obstacles(entity_id, table)
         sh = SpatialHashGrid.build(walls, obstacles, grid) if walls or obstacles else None
@@ -292,6 +305,7 @@ class MovementValidator:
                 from_pos,
                 to_pos,
                 table,
+                requested_end=requested_end,
             )
             if path_error:
                 return MovementResult(valid=False, reason=path_error)

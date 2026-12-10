@@ -30,6 +30,7 @@ export function ActionPanel() {
   const [targetId, setTargetId] = useState('');
   const [attackId, setAttackId] = useState('');
   const [spellId, setSpellId] = useState('');
+  const [spellSelection, setSpellSelection] = useState<{ scope: string; ids: string[] } | null>(null);
   const [manualMode, setManualMode] = useState(false);
   const [spellName, setSpellName] = useState('Manual damage');
   const [spellLevel, setSpellLevel] = useState('1');
@@ -58,6 +59,12 @@ export function ActionPanel() {
   const spells = (current.available_actions ?? []).filter((action) => action.kind === 'spell');
   const attack = attacks.find((action) => action.action_id === attackId) ?? attacks[0];
   const spell = spells.find((action) => action.action_id === spellId) ?? spells[0];
+  const spellTargetLimit = manual ? 1 : spell?.max_targets ?? 1;
+  const spellSelectionScope = JSON.stringify([combat.combat_id, combat.round_number, current.combatant_id, spell?.action_id]);
+  const selectedSpellIds = spellSelection?.scope === spellSelectionScope ? spellSelection.ids : [];
+  const castTargets = spellTargetLimit > 1
+    ? targets.filter(target => selectedSpellIds.includes(target.combatant_id)).map(target => target.combatant_id)
+    : selectedTargetId ? [selectedTargetId] : [];
   const spellHasRequiredSlot = spell && (
     !enforceSpellSlots || spell.spell_level === 0 || Number(current.spell_slots?.[spell.spell_level]) > 0
   );
@@ -74,7 +81,7 @@ export function ActionPanel() {
   const spellCost = manual ? 'action' : spell?.action_cost ?? 'action';
   const canAttack = canAct && selectedTargetId && (manual || attack)
     && (resources[attackCost] > 0 || (attackCost === 'action' && remainingAttacksInAction(current) > 0));
-  const canCast = canAct && selectedTargetId && resources[spellCost] > 0
+  const canCast = canAct && castTargets.length > 0 && resources[spellCost] > 0
     && (manual ? availableSpellLevels.length > 0 && spellName.trim() : spellHasRequiredSlot);
 
   const sendCommand = (commandType: CombatCommandType) => {
@@ -122,7 +129,7 @@ export function ActionPanel() {
         manual,
         effect: manual ? 'automatic' : undefined,
         actor_id: current.combatant_id,
-        target_ids: [selectedTargetId],
+        target_ids: castTargets,
         spell_name: name,
         spell_level: manual ? Number(selectedSpellLevel) : spell?.spell_level,
         ...(manual ? { damage_formula: spellDamage.trim(), damage_type: damageType, range_ft: rangeFt } : {}),
@@ -138,7 +145,7 @@ export function ActionPanel() {
       tableId: combat.table_id,
       spellName: name,
       spellLevel: Number(selectedSpellLevel),
-      targetIds: [selectedTargetId],
+      targetIds: castTargets,
       damageFormula: spellDamage.trim(),
       damageType, rangeFt,
     });
@@ -166,7 +173,10 @@ export function ActionPanel() {
       )}
       {dmMode && (
         <label className={styles.field}>
-          <input type="checkbox" checked={manual} onChange={(event) => setManualMode(event.target.checked)} />
+          <input type="checkbox" checked={manual} onChange={(event) => {
+            setManualMode(event.target.checked);
+            setSpellSelection(null);
+          }} />
           Manual damage (DM)
         </label>
       )}
@@ -254,7 +264,10 @@ export function ActionPanel() {
               className={styles.input}
               value={spellName}
               onChange={(event) => setSpellName(event.target.value)}
-            /> : <select className={styles.select} value={spell?.action_id} onChange={(event) => setSpellId(event.target.value)}>
+            /> : <select className={styles.select} value={spell?.action_id} onChange={(event) => {
+              setSpellId(event.target.value);
+              setSpellSelection(null);
+            }}>
               {spells.map((action) => (
                 <option key={action.action_id} value={action.action_id}>
                   {action.name} (L{action.spell_level}{action.action_cost === 'bonus_action' ? ', bonus action' : ''})
@@ -262,6 +275,23 @@ export function ActionPanel() {
               ))}
             </select>}
           </label>
+          {spellTargetLimit > 1 && targets.length > 0 && (
+            <fieldset className={styles.spellTargets}>
+              <legend>Spell targets (up to {spellTargetLimit})</legend>
+              {targets.map(target => {
+                const id = target.combatant_id;
+                const checked = castTargets.includes(id);
+                return (
+                  <label key={id} className={styles.spellTarget}>
+                    <input type="checkbox" checked={checked} disabled={!checked && castTargets.length >= spellTargetLimit}
+                      onChange={event => setSpellSelection({ scope: spellSelectionScope,
+                        ids: event.target.checked ? [...castTargets, id] : castTargets.filter(item => item !== id) })} />
+                    {target.name}
+                  </label>
+                );
+              })}
+            </fieldset>
+          )}
           {manual && <div className={styles.row}>
             <label className={styles.field}>
               <span>{enforceSpellSlots ? 'Slot' : 'Spell level'}</span>

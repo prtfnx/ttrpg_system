@@ -1,6 +1,6 @@
 # Battle flow
 
-Last source audit: 2026-12-09
+Last source audit: 2026-12-10
 
 Battle flow is command-oriented now. React can help the user plan a turn, and
 Rust/WASM can draw previews, but the server is the only place that accepts
@@ -478,8 +478,12 @@ Structured spell execution distinguishes attack rolls, saving throws, and automa
 ## Executable action references
 
 Attack and spell controls select from `available_actions` on the current actor.
-Both immediate and planned commands submit the selected `action_id` and targets;
-only the server resolves damage, range, bonuses, saves, concentration and slots.
+Both immediate and planned commands submit the selected `action_id` and targets.
+For a structured spell that supports multiple targets, use the Spell targets
+checkboxes to choose up to the definition's limit. The selection is separate
+from the single-target dropdown used for attacks and single-target spells.
+The server validates every chosen target and resolves damage, saves,
+concentration, and slot spending.
 Unsupported descriptive actions require DM manual resolution. Supported cantrips
 remain available without spell slots. The DM can opt into explicit manual damage
 or use typed DM Overrides for other effects. Immediate and planned actions use the encounter

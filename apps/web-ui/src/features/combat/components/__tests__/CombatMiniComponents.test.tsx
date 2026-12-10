@@ -1,5 +1,5 @@
 import { useGameStore } from '@/store';
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AvailableCombatAction } from '../../stores/combatStore';
 import { useCombatStore } from '../../stores/combatStore';
@@ -385,6 +385,60 @@ describe('ActionPanel', () => {
         }),
       }),
     );
+  });
+
+  it.each([false, true])('respects the spell target limit and submits the chosen IDs with planning=%s', planning => {
+    const caster = makeCombatant({ combatant_id: 'caster', spell_slots: { 1: 1 },
+      available_actions: [{ ...bolt, action_id: 'multi', max_targets: 2 }] });
+    const enemies = ['Borin', 'Cora', 'Dara'].map(name => makeCombatant({ combatant_id: name.toLowerCase(), name }));
+    useCombatStore.setState({ combat: { ...baseCombat, combatants: [caster, ...enemies] } });
+    usePlanningStore.setState({ isPlanningMode: planning, selectedSpriteId: caster.entity_id });
+    render(<ActionPanel />);
+
+    const picker = within(screen.getByRole('group', { name: 'Spell targets (up to 2)' }));
+    const cast = screen.getByRole('button', { name: 'Cast Spell' });
+    expect(cast).toBeDisabled();
+    fireEvent.click(picker.getByRole('checkbox', { name: 'Borin' }));
+    fireEvent.click(picker.getByRole('checkbox', { name: 'Cora' }));
+    const dara = picker.getByRole('checkbox', { name: 'Dara' });
+    expect(dara).toBeDisabled();
+    fireEvent.click(picker.getByRole('checkbox', { name: 'Borin' }));
+    expect(dara).toBeEnabled();
+    fireEvent.click(dara);
+    fireEvent.click(cast);
+
+    if (planning) {
+      expect(usePlanningStore.getState().queue).toEqual([expect.objectContaining({
+        action_type: 'cast_spell', action_id: 'multi', target_ids: ['cora', 'dara'],
+      })]);
+      expect(mockOptionalProtocol.sendMessage).not.toHaveBeenCalled();
+    } else {
+      expect(mockOptionalProtocol.sendMessage.mock.calls[0]?.[0]?.data.commands).toEqual([{
+        type: 'cast_spell', actor_id: 'caster', table_id: 'table1', action_id: 'multi', target_ids: ['cora', 'dara'],
+      }]);
+    }
+  });
+
+  it('clears spell selections across rounds and excludes defeated targets', () => {
+    const caster = makeCombatant({ spell_slots: { 1: 1 }, available_actions: [{ ...bolt, max_targets: 2 }] });
+    const target = makeCombatant({ combatant_id: 'target', name: 'Borin' });
+    const combat = { ...baseCombat, combatants: [caster, target] };
+    useCombatStore.setState({ combat });
+    render(<ActionPanel />);
+
+    const cast = screen.getByRole('button', { name: 'Cast Spell' });
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Borin' }));
+    expect(cast).toBeEnabled();
+    act(() => useCombatStore.setState({ combat: { ...combat, round_number: 2 } }));
+    expect(cast).toBeDisabled();
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Borin' }));
+    expect(cast).toBeEnabled();
+
+    act(() => useCombatStore.setState({ combat: { ...combat, round_number: 2,
+      combatants: [caster, { ...target, is_defeated: true }] } }));
+    expect(cast).toBeDisabled();
+    fireEvent.click(cast);
+    expect(mockOptionalProtocol.sendMessage).not.toHaveBeenCalled();
   });
 
   it('queues an attack instead of sending while planning', () => {

@@ -58,6 +58,25 @@
   border-top: var(--border-width) solid var(--border-primary);
 }
 
+.spellTargets {
+  display: grid;
+  gap: var(--space-0-5);
+  max-height: 10rem;
+  overflow: auto;
+  margin: 0;
+  padding: var(--space-xs);
+  border: var(--border-width) solid var(--border-primary);
+  border-radius: var(--radius-sm);
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+}
+
+.spellTarget {
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
+}
+
 .btn {
   display: inline-flex;
   align-items: center;

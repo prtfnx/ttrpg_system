@@ -236,12 +236,14 @@ export function useCombatCommands() {
     })
   ), [sendCommand]);
 
-  const revertLastAction = useCallback(() => (
-    sendCommand({
-      type: 'revert_action',
-      actor_id: '__dm__',
+  const revertLastAction = useCallback((combatId: string, stateVersion: number) => (
+    sendCommandBatch({
+      sequence_id: nextCombatSequenceId(),
+      combat_id: combatId,
+      expected_state_version: stateVersion,
+      commands: [{ type: 'revert_action', actor_id: '__dm__' }],
     })
-  ), [sendCommand]);
+  ), [sendCommandBatch]);
 
   const startCombat = useCallback((input: StartCombatInput) => (
     sendCommand({

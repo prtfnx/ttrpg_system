@@ -290,7 +290,12 @@ export function DMCombatPanel({ onCancelSetup }: { onCancelSetup?: () => void } 
     setCombatantAddStatus(`Queued ${missingLinkedTokenOptions.length} table combatant${missingLinkedTokenOptions.length === 1 ? '' : 's'}.`);
   };
 
-  const revertLast = () => revertLastAction();
+  const stateVersion = combat.state_version;
+  const revertLast = () => {
+    if (stateVersion !== undefined && !combat.pending_movement) {
+      revertLastAction(combat.combat_id, stateVersion);
+    }
+  };
 
   return (
     <div className={styles.panel}>
@@ -304,7 +309,14 @@ export function DMCombatPanel({ onCancelSetup }: { onCancelSetup?: () => void } 
           Add Missing ({missingLinkedTokenOptions.length})
         </button>
         <button className={styles.endBtn} onClick={endCombat}>End Combat</button>
-        <button className={styles.revertBtn} onClick={revertLast} title="Revert last action">Revert</button>
+        <button
+          className={styles.revertBtn}
+          onClick={revertLast}
+          disabled={stateVersion === undefined || Boolean(combat.pending_movement)}
+          title="Revert last action"
+        >
+          Revert
+        </button>
       </div>
 
       <div className={styles.section}>

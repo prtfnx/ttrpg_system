@@ -117,6 +117,7 @@ const mockCombat = {
   action_log: [],
   started_at: Date.now(),
   state_hash: 'hash1',
+  state_version: 7,
   combatants: [
     {
       combatant_id: 'c1', entity_id: 'e1', character_id: null, name: 'Goblin',
@@ -690,19 +691,29 @@ describe('DMCombatPanel - end combat + revert', () => {
     vi.unstubAllGlobals();
   });
 
-  it('Revert button sends a canonical DM command', async () => {
+  it('Revert sends the displayed encounter and version', async () => {
     const user = userEvent.setup();
     render(<DMCombatPanel />);
     await user.click(screen.getByRole('button', { name: /revert/i }));
     expect(mockSendMessage).toHaveBeenCalledWith(expect.objectContaining({
       type: 'combat_command',
       data: expect.objectContaining({
+        combat_id: mockCombat.combat_id,
+        expected_state_version: mockCombat.state_version,
         commands: [expect.objectContaining({
           type: 'revert_action',
           actor_id: '__dm__',
         })],
       }),
     }));
+  });
+
+  it('disables Revert while a movement is waiting for reactions', () => {
+    useCombatStore.setState({
+      combat: { ...mockCombat, pending_movement: { movement_id: 'move', expires_at: 60 } },
+    });
+    render(<DMCombatPanel />);
+    expect(screen.getByRole('button', { name: 'Revert' })).toBeDisabled();
   });
 });
 

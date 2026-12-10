@@ -256,14 +256,16 @@ describe('useCombatCommands', () => {
     }));
   });
 
-  it('sends revert as a canonical DM command', () => {
+  it('binds a Revert command to the displayed encounter and version', () => {
     const { result } = renderHook(() => useCombatCommands());
 
-    result.current.revertLastAction();
+    result.current.revertLastAction('combat-1', 12);
 
     expect(mockSendMessage).toHaveBeenCalledWith(expect.objectContaining({
       type: 'combat_command',
       data: expect.objectContaining({
+        combat_id: 'combat-1',
+        expected_state_version: 12,
         commands: [expect.objectContaining({
           type: 'revert_action',
           actor_id: '__dm__',

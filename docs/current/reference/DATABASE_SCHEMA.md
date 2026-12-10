@@ -179,7 +179,7 @@ apps/server/database/alembic/versions/
 ```
 
 The PostgreSQL baseline is `0001_postgresql_baseline`; incremental revisions
-through the current `0017_pending_combat_movement` head add later behavior.
+through the current `0018_combat_move_effects` head add later behavior.
 `0007_demo_guest_expiry` adds guest expiry and revokes the legacy demo host;
 `0008_application_writer` seeds the owner record and installs PostgreSQL
 statement triggers. `0009_table_previews` adds `preview_image`, `preview_etag`,
@@ -257,3 +257,8 @@ combat effects, completed token movement and journal receipts share the combat
 acceptance transaction. Both current and legacy snapshot persistence paths retain
 this field, and restore supplies it to the combat domain. Public projections
 expose only the authorized summary/prompt contract, never this stored document.
+
+Revision `0018_combat_move_effects` adds nullable
+`combat_actions.movement_effects_json`. It reserves private storage for exact
+movement effects on new journal entries. Existing rows retain their receipts
+and have a null movement-effects field.

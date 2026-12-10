@@ -661,6 +661,7 @@ class CombatActionJournal(Base):
     command_payload_json: Mapped[str] = mapped_column(Text, nullable=False)
     result_payload_json: Mapped[str] = mapped_column(Text, nullable=False)
     state_before_json: Mapped[str] = mapped_column(Text, nullable=False)
+    movement_effects_json: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     state_after_hash: Mapped[str] = mapped_column(String(64), nullable=False)
     state_version: Mapped[int] = mapped_column(Integer, nullable=False)
     created_by: Mapped[Optional[int]] = mapped_column(

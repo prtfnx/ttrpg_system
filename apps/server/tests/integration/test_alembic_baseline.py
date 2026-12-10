@@ -7,14 +7,14 @@ from pathlib import Path
 import pytest
 from alembic import command
 from alembic.config import Config
-from database.models import Base, GameSession, User
+from database.models import Base, CombatEncounter, GameSession, User
 from database.url import normalize_database_url
 from sqlalchemy import create_engine, inspect, text
 from sqlalchemy.orm import Session
 
 SERVER_ROOT = Path(__file__).resolve().parents[2]
 ALEMBIC_INI = SERVER_ROOT / "alembic.ini"
-HEAD_REVISION = "0017_pending_combat_movement"
+HEAD_REVISION = "0018_combat_move_effects"
 
 
 def _config(monkeypatch, database_url: str) -> Config:
@@ -58,6 +58,35 @@ def test_baseline_upgrades_an_empty_database_to_model_head(tmp_path, monkeypatch
         "ix_paint_objects_table_z_order_id",
     }
     command.check(config)
+
+
+def test_movement_effects_migration_preserves_legacy_combat_receipts(tmp_path, monkeypatch):
+    database_url = f"sqlite:///{(tmp_path / 'combat-upgrade.db').as_posix()}"
+    config = _config(monkeypatch, database_url)
+    command.upgrade(config, '0017_pending_combat_movement')
+    engine = create_engine(database_url)
+    try:
+        with Session(engine) as db:
+            owner = User(username='legacy-combat-owner', hashed_password='unused')
+            db.add(owner)
+            db.flush()
+            session = GameSession(name='Legacy combat', session_code='LEGACY', owner_id=owner.id)
+            db.add(session)
+            db.flush()
+            db.add(CombatEncounter(encounter_id='legacy-combat', table_id='legacy-table', session_id=session.id))
+            db.flush()
+            db.execute(text("""INSERT INTO combat_actions
+                (encounter_id, requester_key, sequence_id, command_type, command_payload_json,
+                 result_payload_json, state_before_json, state_after_hash, state_version)
+                VALUES ('legacy-combat', 'user:1', 5, 'move', '{}', '{}', '{}', 'saved-hash', 2)
+            """))
+            db.commit()
+        command.upgrade(config, 'head')
+        with engine.connect() as connection:
+            assert connection.execute(text("""SELECT sequence_id, state_after_hash, movement_effects_json
+                FROM combat_actions WHERE encounter_id = 'legacy-combat'""")).one() == (5, 'saved-hash', None)
+    finally:
+        engine.dispose()
 
 
 def test_settings_revision_migration_preserves_existing_table_settings(tmp_path, monkeypatch):

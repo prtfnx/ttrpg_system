@@ -7,13 +7,17 @@ from typing import Any, Callable
 
 from database.database import SessionLocal
 from database.models import CombatActionJournal, CombatEncounter, GamePlayer, GameSession, User
+from pydantic import ValidationError
 from service.combat_environment import CombatEnvironmentChange, stage_combat_environment
-from service.combat_movement import CombatSpriteMovement, stage_combat_movements
+from service.combat_movement import MOVEMENT_EFFECTS, CombatSpriteMovement, stage_combat_movements
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
+from utils.logger import setup_logger
 from utils.roles import can_interact
 from utils.time import utc_now
+
+logger = setup_logger(__name__)
 
 
 @dataclass(frozen=True)
@@ -41,6 +45,7 @@ class CombatJournalEntry:
     state_before: dict[str, Any]
     state_version: int
     batch_command_types: tuple[str, ...] = ()
+    movements: tuple[CombatSpriteMovement, ...] = ()
 
 
 class CombatCommitOutcomeUnknown(RuntimeError):
@@ -173,11 +178,18 @@ class CombatPersistenceService:
                 if isinstance(commands, list) and all(isinstance(command, dict)
                         and isinstance(command.get('type'), str) for command in commands):
                     batch_command_types = tuple(command['type'] for command in commands)
+            movements: tuple[CombatSpriteMovement, ...] = ()
+            if action.movement_effects_json is not None:
+                try:
+                    movements = MOVEMENT_EFFECTS.validate_json(action.movement_effects_json, strict=True)
+                except ValidationError:
+                    logger.warning('Invalid movement effects for combat journal row %s', action.id)
             return CombatJournalEntry(
                 command_type=action.command_type,
                 state_before=json.loads(action.state_before_json or "{}"),
                 state_version=action.state_version,
                 batch_command_types=batch_command_types,
+                movements=movements,
             )
 
     def persist_accepted(
@@ -207,7 +219,7 @@ class CombatPersistenceService:
                     sequence_id=sequence_id, actor_id=actor_id,
                     command_type=command_type, command_payload=command_payload,
                     result_payload=result_payload, state_before=state_before,
-                    state_after=state_after, created_by=created_by,
+                    state_after=state_after, created_by=created_by, movements=movements,
                 )
                 if persisted.duplicate:
                     return persisted
@@ -216,7 +228,10 @@ class CombatPersistenceService:
                     if any(move.table_id != encounter.table_id for move in movements):
                         raise ValueError("Movement must use the encounter table")
                     if movements:
-                        stage_combat_movements(db, encounter.session_id, movements)
+                        if command_type == 'revert_action':
+                            stage_combat_movements(db, encounter.session_id, movements, require_free_destination=True)
+                        else:
+                            stage_combat_movements(db, encounter.session_id, movements)
                     if environment is not None:
                         if environment.table_id != encounter.table_id:
                             raise ValueError("Environment edits must use the encounter table")
@@ -263,6 +278,7 @@ class CombatPersistenceService:
         state_before: dict[str, Any],
         state_after: dict[str, Any],
         created_by: int | None,
+        movements: tuple[CombatSpriteMovement, ...] = (),
     ) -> PersistedCombatCommand:
         """Flush snapshot/journal into a caller-owned transaction.
 
@@ -296,6 +312,7 @@ class CombatPersistenceService:
             command_payload_json=json.dumps(command_payload),
             result_payload_json=json.dumps(stored_result),
             state_before_json=json.dumps(state_before),
+            movement_effects_json=MOVEMENT_EFFECTS.dump_json(movements).decode('utf-8') if movements else None,
             state_after_hash=str(state_after.get('state_hash', '')),
             state_version=next_version, created_by=created_by,
         ))

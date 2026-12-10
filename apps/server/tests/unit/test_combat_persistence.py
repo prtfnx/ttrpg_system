@@ -5,6 +5,7 @@ import pytest
 from core_table.combat import CombatState
 from database.crud import load_active_combat_encounter
 from database.models import CombatActionJournal, CombatEncounter, GameSession
+from service.combat_movement import CombatSpriteMovement
 from service.combat_persistence_service import CombatPersistenceService
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import sessionmaker
@@ -229,6 +230,26 @@ def test_last_action_returns_newest_journal_entry(
     assert entry.command_type == "dm_set_hp"
     assert entry.state_version == 2
     assert entry.state_before["combatants"][0]["hp"] == 15
+
+
+def test_private_movement_effects_round_trip_independently_of_public_receipt(test_db, test_game_session):
+    factory = sessionmaker(bind=test_db.get_bind(), expire_on_commit=False)
+    service = CombatPersistenceService(factory)
+    state = _state('combat-effects', hp=20)
+    effect = CombatSpriteMovement('table-1', 'token', 1, (0, 0), (25, 0),
+                                  {'vertices': [[0.1, 0], [2, 0]]}, {'vertices': [[25.1, 0], [27, 0]]}, 'tokens')
+    with factory() as db:
+        receipt = service.stage_accepted(
+            db, session_code=test_game_session.session_code, requester_key='user:1', sequence_id=1,
+            actor_id='actor-1', command_type='move', command_payload={'commands': [{'type': 'move'}]},
+            result_payload={'accepted': True}, state_before={}, state_after=state,
+            created_by=test_game_session.owner_id, movements=(effect,),
+        )
+        db.commit()
+
+    entry = service.last_action('combat-effects')
+    assert entry is not None and entry.movements == (effect,)
+    assert receipt.result == {'accepted': True, 'state_version': 1}
 
 
 @pytest.mark.parametrize("commit", [False, True])

@@ -390,11 +390,20 @@ class TestCombatCommand:
         assert preview.data['cover'] == ('full' if enforce_cover else 'none')
         assert preview.data['hit'] is not enforce_cover
 
+        before = CombatEngine.get_state('TST')
+        assert before is not None
+        snapshot = before.to_dict()
         response = await s.proto.handle_combat_command(Message(MessageType.COMBAT_COMMAND, {
             'sequence_id': 33, 'commands': [s.commands[kind]],
         }), 'c1')
-        assert response.type == MessageType.ACTION_RESULT, response.data.get('reason')
-        assert s.target.hp == (20 if enforce_cover else 14)
+        if enforce_cover:
+            assert response.type == MessageType.ACTION_REJECTED
+            assert response.data['reason'] == 'Target has full cover'
+            after = CombatEngine.get_state('TST')
+            assert after is not None and after.to_dict() == snapshot
+        else:
+            assert response.type == MessageType.ACTION_RESULT, response.data.get('reason')
+            assert s.target.hp == 14
 
     async def test_attack_preview_defaults_to_the_encounter_table_and_leaves_resources_intact(self, action_scene):
         s = action_scene

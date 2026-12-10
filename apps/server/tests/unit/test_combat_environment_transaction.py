@@ -103,8 +103,9 @@ async def test_live_cover_round_trip_and_duplicate_receipt(game):
     assert preview.data["cover"] == "full" and preview.data["damage_dealt"] == 0
     blocked = await game.command([game.attack(attack_type="ranged", range_ft=30)], sequence=3)
     assert blocked.type == MessageType.ACTION_REJECTED and blocked.data["reason"] == "Target has full cover"
-    assert CombatEngine.get_state(game.code).state_version == 2
-    assert next(actor for actor in CombatEngine.get_state(game.code).combatants if actor.entity_id == "hero").actions_remaining == 1
+    state = CombatEngine.get_state(game.code)
+    assert state is not None and state.state_version == 2
+    assert next(actor for actor in state.combatants if actor.entity_id == "hero").actions_remaining == 1
     revert = await game.command([{"type": "revert_action", "actor_id": "__dm__"}], sequence=3)
     assert revert.type == MessageType.ACTION_REJECTED
     assert "terrain or cover controls" in revert.data["reason"]

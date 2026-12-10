@@ -565,7 +565,7 @@ class CombatCommandService:
         if command.type == CombatCommandType.REVERT_ACTION:
             if self._persistence is None:
                 return {"error": "Combat persistence unavailable"}
-            return self._apply_revert_action(context, self._persistence.last_action(state.combat_id))
+            return self._apply_revert_action(context, state, self._persistence.last_action(state.combat_id))
         if actor_id is None:
             return {"error": "Combatant not found"}
         if command.type == CombatCommandType.DM_OVERRIDE:
@@ -638,7 +638,9 @@ class CombatCommandService:
     def _apply_revert_action(
         self,
         context: CombatCommandContext,
+        state: CombatState,
         last_action: CombatJournalEntry | None,
+        draft: CombatMovementDraft | None = None,
     ) -> dict[str, Any]:
         if last_action is not None and last_action.command_type in TABLE_ENVIRONMENT_COMMANDS:
             return {"error": "Use terrain or cover controls to reverse an environment edit"}
@@ -648,17 +650,33 @@ class CombatCommandService:
             or not last_action.state_before
         ):
             return {"error": "Nothing to revert"}
+        if last_action.state_version != state.state_version:
+            return {"error": "Combat changed before revert; reload", "details": {"code": "combat_state_conflict"}}
 
         command_types = (last_action.batch_command_types if last_action.command_type == "batch"
                          else (last_action.command_type,))
-        if not command_types or any(command_type in {
-            CombatCommandType.MOVE, CombatCommandType.RESOLVE_OPPORTUNITY_ATTACK,
-            CombatCommandType.EXPIRE_OPPORTUNITY_ATTACKS, CombatCommandType.CANCEL_PENDING_MOVE,
-            *TABLE_ENVIRONMENT_COMMANDS,
-        } for command_type in command_types):
-            return {"error": "Revert cannot restore token movement or pending reactions"}
+        if not command_types:
+            return {"error": "The last batch has no recorded command types"}
+        if TABLE_ENVIRONMENT_COMMANDS.intersection(command_types):
+            return {"error": "Use terrain or cover controls to reverse an environment edit"}
+        if last_action.state_before.get("pending_movement") or set(command_types).intersection({
+            CombatCommandType.RESOLVE_OPPORTUNITY_ATTACK, CombatCommandType.EXPIRE_OPPORTUNITY_ATTACKS,
+            CombatCommandType.CANCEL_PENDING_MOVE,
+        }):
+            return {"error": "Revert cannot reopen a reaction window"}
 
         reverted_state = CombatState.from_dict(last_action.state_before)
+        if reverted_state.combat_id != state.combat_id or reverted_state.table_id != state.table_id:
+            return {"error": "The recorded action belongs to a different encounter or table"}
+        if CombatCommandType.MOVE in command_types and not last_action.movements:
+            return {"error": "The recorded movement has no recovery data"}
+        if last_action.movements:
+            if draft is None:
+                return {"error": "The encounter table is required to revert movement"}
+            try:
+                draft.reverse(last_action.movements)
+            except ValueError as exc:
+                return {"error": str(exc)}
         self._engine._active[context.session_code] = reverted_state
         return {
             "reverted": True,
@@ -831,7 +849,7 @@ class CombatCommandService:
             if self._persistence is None:
                 return {"error": "Combat persistence unavailable"}
             last_action = await run_blocking(self._persistence.last_action, state.combat_id)
-            return self._apply_revert_action(context, last_action)
+            return self._apply_revert_action(context, state, last_action, context.movement_draft)
         if command.type == CombatCommandType.MOVE:
             if actor_id is None:
                 return {"error": "Combatant not found"}

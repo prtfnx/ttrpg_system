@@ -1040,8 +1040,10 @@ def test_dm_revert_rejects_empty_journal():
 
 def test_dm_revert_restores_prior_state_and_persists_revert():
     state, actor, _target = _state()
+    state.state_version = 3
     state_before_damage = state.to_dict()
     actor.hp = 7
+    state.state_version = 4
     persistence = MagicMock()
     persistence.requester_key.return_value = "user:1"
     persistence.find_result.return_value = None

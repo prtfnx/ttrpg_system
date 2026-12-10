@@ -69,8 +69,10 @@ def game(test_db, test_db_engine, test_game_session, monkeypatch):
         return {"type": "attack", "manual": True, "actor_id": hero.sprite_id, "target_id": enemy.sprite_id,
                 "table_id": str(table.table_id), "attack_bonus": 20, "damage_formula": "1d4", "range_ft": 5, **fields}
 
-    async def command(commands, sequence=2):
-        request = Message(MessageType.COMBAT_COMMAND, {"sequence_id": sequence, "commands": commands})
+    async def command(commands, sequence=2, **preconditions):
+        request = Message(MessageType.COMBAT_COMMAND, {
+            "sequence_id": sequence, "commands": commands, **preconditions,
+        })
         await proto.handle_client(request, "dm")
         return next(message for message, client in reversed(delivered)
                     if client == "dm" and message.causation_id == request.message_id)
@@ -101,24 +103,89 @@ async def test_rejected_later_action_never_writes_movement(game):
 
 
 @pytest.mark.parametrize("mixed_batch", [False, True])
-async def test_revert_leaves_committed_move_and_spent_resources_intact(game, mixed_batch):
+async def test_legacy_revert_leaves_move_and_spent_resources_intact(game, mixed_batch):
     commands = [game.move(target=200)]
     if mixed_batch:
         commands.append(game.attack())
     assert (await game.command(commands)).type == MessageType.ACTION_RESULT
+    with game.factory() as db:
+        db.query(models.CombatActionJournal).filter_by(sequence_id=2).one().movement_effects_json = None
+        db.commit()
     before = CombatEngine.get_state(game.code)
     assert before is not None
 
     result = await game.command([{"type": "revert_action", "actor_id": "__dm__"}], sequence=3)
 
     assert result.type == MessageType.ACTION_REJECTED
-    assert "cannot restore token movement" in result.data["reason"]
+    assert "no recovery data" in result.data["reason"]
     after = CombatEngine.get_state(game.code)
     assert after is not None and after.to_dict() == before.to_dict()
     assert game.hero.position == (200, 100)
     with game.factory() as db:
         assert db.query(models.Entity).filter_by(sprite_id="hero").one().position_x == 200
         assert db.query(models.CombatActionJournal).count() == 2
+
+
+@pytest.mark.parametrize('mixed_batch', [False, True])
+async def test_revert_restores_committed_movement_and_encounter_once_after_reload(game, mixed_batch):
+    commands = [game.move(target=200)] if not mixed_batch else [game.move(), game.move(start=150, target=200), game.attack()]
+    assert (await game.command(commands)).type == MessageType.ACTION_RESULT
+    assert game.hero.position == (200, 100)
+    CombatEngine._active.pop(game.code)
+    restored = CombatEngine.restore(game.code)
+    assert restored is not None and restored.state_version == 2
+
+    undo = [{"type": "revert_action", "actor_id": "__dm__"}]
+    result = await game.command(undo, sequence=3)
+
+    assert result.type == MessageType.ACTION_RESULT, result.data
+    assert result.data['state_version'] == 3
+    combatants = {actor['entity_id']: actor for actor in result.data['combat']['combatants']}
+    assert combatants['hero']['movement_remaining'] == 30
+    assert combatants['enemy']['hp'] == 20
+    assert game.hero.position == (100, 100)
+    retry = await game.command(undo, sequence=3)
+    assert retry.type == MessageType.ACTION_RESULT and retry.data['duplicate']
+    assert (await game.command(undo, sequence=4)).type == MessageType.ACTION_REJECTED
+    with game.factory() as db:
+        assert db.query(models.Entity).filter_by(sprite_id='hero').one().position_x == 100
+        assert db.query(models.CombatEncounter).one().state_version == 3
+        assert db.query(models.CombatActionJournal).count() == 3
+
+
+async def test_revert_rolls_back_all_inverse_moves_if_a_saved_destination_is_occupied(game):
+    assert (await game.command([game.move(), game.move(start=150, target=200)])).type == MessageType.ACTION_RESULT
+    with game.factory() as db:
+        table = db.query(models.VirtualTable).one()
+        db.add(models.Entity(table_id=table.id, entity_id=90, sprite_id='occupant', name='Occupant',
+                             position_x=100, position_y=100, layer='tokens'))
+        db.commit()
+
+    result = await game.command([{"type": "revert_action", "actor_id": "__dm__"}], sequence=3)
+
+    assert result.type == MessageType.ACTION_REJECTED
+    state = CombatEngine.get_state(game.code)
+    assert state is not None and state.state_version == 2
+    assert next(actor for actor in state.combatants if actor.entity_id == 'hero').movement_remaining == 20
+    assert game.hero.position == (200, 100)
+    with game.factory() as db:
+        assert db.query(models.Entity).filter_by(sprite_id='hero').one().position_x == 200
+        assert db.query(models.CombatEncounter).one().state_version == 2
+        assert db.query(models.CombatActionJournal).count() == 2
+
+
+async def test_revert_rejects_a_stale_encounter_version(game):
+    assert (await game.command([game.move()])).type == MessageType.ACTION_RESULT
+    before = CombatEngine.get_state(game.code)
+    assert before is not None
+    result = await game.command(
+        [{"type": "revert_action", "actor_id": "__dm__"}], sequence=3,
+        combat_id=before.combat_id, expected_state_version=1,
+    )
+    assert result.type == MessageType.ACTION_REJECTED
+    assert result.data["details"]["code"] == "combat_state_conflict"
+    assert result.data["combat"]["state_version"] == 2
+    assert game.hero.position == (150, 100)
 
 
 async def test_failure_after_staging_movement_rolls_back_journal_and_token(game, monkeypatch):
@@ -224,6 +291,24 @@ async def test_translated_polygon_geometry_commits_with_its_anchor(game):
     with game.factory() as db:
         row = db.query(models.Entity).filter_by(sprite_id="hero").one()
         assert row.position_x == 150 and json.loads(row.obstacle_data) == expected
+
+
+async def test_revert_restores_exact_world_geometry(game):
+    original = {"vertices": [[0.1, 90], [10.1, 90]]}
+    game.hero.obstacle_type = "line"
+    game.hero.obstacle_data = copy.deepcopy(original)
+    with game.factory() as db:
+        crud.save_table_to_db(db, game.table, db.query(models.GameSession).one().id)
+    assert (await game.command([game.move()])).type == MessageType.ACTION_RESULT
+    assert game.hero.obstacle_data != original
+
+    result = await game.command([{"type": "revert_action", "actor_id": "__dm__"}], sequence=3)
+
+    assert result.type == MessageType.ACTION_RESULT, result.data
+    assert game.hero.position == (100, 100) and game.hero.obstacle_data == original
+    with game.factory() as db:
+        row = db.query(models.Entity).filter_by(sprite_id="hero").one()
+        assert row.position_x == 100 and json.loads(row.obstacle_data) == original
 
 
 @pytest.mark.parametrize("fields", [{"table_id": "foreign-table"}, {"target_x": 250}])
@@ -374,6 +459,36 @@ async def test_lost_commit_response_is_resolved_before_acceptance_or_rejection(g
     with game.factory() as db:
         assert db.query(models.CombatActionJournal).count() == (2 if committed else 1)
         assert db.query(models.Entity).filter_by(sprite_id="hero").one().position_x == (150 if committed else 100)
+
+
+@pytest.mark.parametrize("committed", [False, True])
+async def test_unresolved_revert_publishes_inverse_only_after_commit_is_proven(game, monkeypatch, committed):
+    assert (await game.command([game.move()])).type == MessageType.ACTION_RESULT
+    publish = AsyncMock(wraps=game.proto._publish_combat_movements)
+    monkeypatch.setattr(game.proto, "_publish_combat_movements", publish)
+    resolve = lose_commit_response(game, monkeypatch, committed=committed, unavailable=True)
+    undo = [{"type": "revert_action", "actor_id": "__dm__"}]
+    response = await game.command(undo, sequence=3)
+    assert response.type == MessageType.ERROR and response.data["outcome"] == "unknown"
+    assert game.hero.position == (150, 100) and game.proto._has_pending_combat()
+    publish.assert_not_awaited()
+
+    monkeypatch.setattr(game.proto.combat_persistence_service, "_resolve_commit", resolve)
+    await game.proto.handle_client(Message(MessageType.COMBAT_STATE_REQUEST, {}), "dm")
+    assert not game.proto._has_pending_combat()
+    assert game.hero.position == ((100, 100) if committed else (150, 100))
+    state = CombatEngine.get_state(game.code)
+    assert state is not None and state.state_version == (3 if committed else 2)
+    with game.factory() as db:
+        assert db.query(models.CombatActionJournal).count() == (3 if committed else 2)
+
+    replay = await game.command(undo, sequence=3)
+    assert replay.type == MessageType.ACTION_RESULT
+    assert bool(replay.data.get("duplicate")) is committed
+    assert game.hero.position == (100, 100)
+    publish.assert_awaited_once()
+    [effect] = publish.await_args.args[1]
+    assert effect.before == (150, 100) and effect.after == (100, 100)
 
 
 @pytest.mark.parametrize("committed", [False, True])

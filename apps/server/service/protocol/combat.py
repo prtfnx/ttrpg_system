@@ -23,7 +23,7 @@ from service.combat_command_service import (
 )
 from service.combat_environment import CombatEnvironmentDraft
 from service.combat_geometry import combat_token_position, feet_per_pixel, has_clear_sight
-from service.combat_movement import CombatMovementDraft
+from service.combat_movement import CombatMovementDraft, apply_combat_movement
 from service.combat_persistence_service import CombatCommitOutcomeUnknown, CombatPersistenceService
 from service.combat_state_presenter import CombatStatePresenter
 from service.combatant_factory import CombatantFactory, CombatantFactoryContext, CombatantSourceError
@@ -120,7 +120,7 @@ class _CombatMixin(_ProtocolBase):
                 # Quarantine prevents later edits/snapshots from changing these
                 # live positions. Reapply the original committed route once.
                 for move in attempt.movements:
-                    table.move_entity(move.entity_id, move.after, allow_out_of_bounds=True)
+                    apply_combat_movement(table, move)
                 if environment is not None:
                     environment.publish(table)
         if state is None or snapshot.get("phase") == "ended":
@@ -479,9 +479,12 @@ class _CombatMixin(_ProtocolBase):
         state = CombatEngine.get_state(self._get_session_code())
         command_types = {command.type for command in envelope.commands}
         edits_environment = bool(command_types & TABLE_ENVIRONMENT_COMMANDS)
+        reverts = CombatCommandType.REVERT_ACTION in command_types
+        if reverts and (len(envelope.commands) != 1 or not is_dm(self._get_client_role(client_id))):
+            return await self._run_combat_envelope(service, envelope, msg, client_id, internal_expiry=internal_expiry)
         if state is None or not (edits_environment or command_types & {
             CombatCommandType.MOVE, CombatCommandType.RESOLVE_OPPORTUNITY_ATTACK,
-            CombatCommandType.EXPIRE_OPPORTUNITY_ATTACKS,
+            CombatCommandType.EXPIRE_OPPORTUNITY_ATTACKS, CombatCommandType.REVERT_ACTION,
         }):
             return await self._run_combat_envelope(service, envelope, msg, client_id, internal_expiry=internal_expiry)
         if edits_environment and (len(envelope.commands) != 1 or envelope.commands[0].table_id != state.table_id
@@ -490,6 +493,8 @@ class _CombatMixin(_ProtocolBase):
         async with self.table_manager.table_write_lock(state.table_id):
             table = self._get_table_by_id(state.table_id)
             if table is None:
+                if reverts:
+                    return await self._run_combat_envelope(service, envelope, msg, client_id)
                 return CombatCommandResult(False, envelope.sequence_id, [], reason="Combat table not found")
             if edits_environment:
                 environment = CombatEnvironmentDraft(table)

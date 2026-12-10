@@ -68,13 +68,10 @@ export function ActionPanel() {
   const spellHasRequiredSlot = spell && (
     !enforceSpellSlots || spell.spell_level === 0 || Number(current.spell_slots?.[spell.spell_level]) > 0
   );
-  const availableSpellLevels = enforceSpellSlots ? Object.entries(current.spell_slots ?? {})
-    .filter(([, slots]) => Number(slots) > 0)
-    .map(([level]) => level)
-    .sort((a, b) => Number(a) - Number(b)) : SPELL_LEVELS;
+  const availableSpellLevels = SPELL_LEVELS.filter(level =>
+    level === '0' || !enforceSpellSlots || Number(current.spell_slots?.[Number(level)]) > 0);
   const selectedSpellLevel = availableSpellLevels.includes(spellLevel)
-    ? spellLevel
-    : availableSpellLevels[0] ?? spellLevel;
+    ? spellLevel : availableSpellLevels.find(level => level !== '0') ?? '0';
   const resources = remainingTurnResources(current);
   const canAct = canTakeCombatAction(current);
   const attackCost = manual ? 'action' : attack?.action_cost ?? 'action';
@@ -82,7 +79,7 @@ export function ActionPanel() {
   const canAttack = canAct && selectedTargetId && (manual || attack)
     && (resources[attackCost] > 0 || (attackCost === 'action' && remainingAttacksInAction(current) > 0));
   const canCast = canAct && castTargets.length > 0 && resources[spellCost] > 0
-    && (manual ? availableSpellLevels.length > 0 && spellName.trim() : spellHasRequiredSlot);
+    && (manual ? spellName.trim() : spellHasRequiredSlot);
 
   const sendCommand = (commandType: CombatCommandType) => {
     sendUtilityAction(current.combatant_id, commandType);
@@ -256,7 +253,7 @@ export function ActionPanel() {
           <LogOut size={14} aria-hidden /> End Turn
         </button>}
       </div>
-      {(manual ? availableSpellLevels.length > 0 : spells.length > 0) && (
+      {(manual || spells.length > 0) && (
         <div className={styles.spellBox}>
           <label className={styles.field}>
             <span>Spell</span>
@@ -301,7 +298,7 @@ export function ActionPanel() {
                 onChange={(event) => setSpellLevel(event.target.value)}
               >
                 {availableSpellLevels.map((level) => (
-                  <option key={level} value={level}>L{level}</option>
+                  <option key={level} value={level}>{level === '0' ? 'Cantrip' : `L${level}`}</option>
                 ))}
               </select>
             </label>

@@ -599,6 +599,25 @@ describe('ActionPanel', () => {
     });
   });
 
+  it('allows DM manual cantrip damage with slot enforcement on and no slots left', () => {
+    useGameStore.setState({ sessionRole: 'owner' });
+    const actor = makeCombatant({ available_actions: [], spell_slots: { 1: 0 } });
+    const target = makeCombatant({ combatant_id: 'target' });
+    useCombatStore.setState({ combat: { ...baseCombat, combatants: [actor, target] } });
+    render(<ActionPanel />);
+
+    fireEvent.click(screen.getByLabelText('Manual damage (DM)'));
+    const slot = screen.getByRole('combobox', { name: 'Slot' });
+    expect(slot).toHaveValue('0');
+    expect(within(slot).getAllByRole('option')).toHaveLength(1);
+    expect(within(slot).getByRole('option', { name: 'Cantrip' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /cast spell/i }));
+
+    expect(mockOptionalProtocol.sendMessage.mock.calls[0]?.[0]?.data.commands[0]).toMatchObject({
+      type: 'cast_spell', manual: true, effect: 'automatic', spell_level: 0, target_ids: ['target'],
+    });
+  });
+
   it('sends utility actions through combat_command', () => {
     useCombatStore.setState({ combat: { ...baseCombat, combatants: [makeCombatant({ combatant_id: 'cmb-1' })] } });
 

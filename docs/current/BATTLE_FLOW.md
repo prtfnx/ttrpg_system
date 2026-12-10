@@ -485,8 +485,8 @@ from the single-target dropdown used for attacks and single-target spells.
 The server validates every chosen target and resolves damage, saves,
 concentration, and slot spending.
 Unsupported descriptive actions require DM manual resolution. Supported cantrips
-remain available without spell slots. The DM can opt into explicit manual damage
-or use typed DM Overrides for other effects. Immediate and planned actions use the encounter
+remain available without spell slots, including level-zero casts in the DM manual
+damage picker. DMs can also use typed DM Overrides for other effects. Immediate and planned actions use the encounter
 table even when the user is viewing another table. Planned commands without an
 explicit table inherit the encounter table before the currently viewed table.
 

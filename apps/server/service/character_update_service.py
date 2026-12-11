@@ -7,7 +7,9 @@ from dataclasses import dataclass
 from typing import Any
 
 from database.models import CharacterPermission, Entity, GamePlayer, SessionCharacter, VirtualTable
+from service.character_schema import validate_character_document
 from service.character_update_recovery import CharacterUpdateOutcomeUnknown, PendingCharacterUpdate
+from service.combat_hp_offers import review_combat_hp
 from service.session_operation_receipts import (
     OperationIdentity,
     OperationRejected,
@@ -40,12 +42,13 @@ class CharacterUpdateIntent:
     updates: dict
     expected_version: int | None
     reconciliation_digest: str | None = None
+    combat_hp_encounter_id: str | None = None
 
     @classmethod
     def create(cls, session_id, actor_id, request_id, character_id, updates, expected_version=None,
-               reconciliation_digest=None):
+               reconciliation_digest=None, combat_hp_encounter_id=None):
         validate_character_target(character_id, expected_version)
-        if not isinstance(updates, dict) or not updates and reconciliation_digest is None:
+        if not isinstance(updates, dict) or not updates and reconciliation_digest is None and combat_hp_encounter_id is None:
             raise OperationRejected('A nonempty character patch is required')
         if reconciliation_digest is not None:
             if (not isinstance(reconciliation_digest, str) or len(reconciliation_digest) != 64
@@ -53,9 +56,14 @@ class CharacterUpdateIntent:
                 raise OperationRejected('Stat reconciliation requires only its original plan digest')
         body = dict(character_id=character_id, updates=updates, version=expected_version,
                     reconciliation_digest=reconciliation_digest)
+        if combat_hp_encounter_id is not None:
+            if (not isinstance(combat_hp_encounter_id, str) or not 1 <= len(combat_hp_encounter_id) <= 36
+                    or updates or reconciliation_digest is not None or expected_version is None):
+                raise OperationRejected('Saving combat HP requires an encounter and the reviewed character version')
+            body['combat_hp_encounter_id'] = combat_hp_encounter_id
         digest = hashlib.sha256(bounded_json(body, 512 * 1024).encode()).hexdigest()
         identity = OperationIdentity.create(session_id, actor_id, 'character_update', request_id, {'intent_digest': digest})
-        return cls(identity, character_id, deepcopy(updates), expected_version, reconciliation_digest)
+        return cls(identity, character_id, deepcopy(updates), expected_version, reconciliation_digest, combat_hp_encounter_id)
 
 
 def character_actor_can_edit(db, game, source, actor_id):
@@ -74,6 +82,8 @@ def read_character_update_outcome(db, game, identity, receipt, *, internal=False
         raise CharacterUpdateOutcomeUnknown('Character source disappeared; current cache state cannot be reconstructed')
     authorized = character_actor_can_edit(db, game, source, identity.actor_id)
     if receipt.get('reconciliation') and not session_actor_is_dm(db, game, identity.actor_id):
+        authorized = False
+    if receipt.get('combat_hp_encounter_id') and source.owner_user_id != identity.actor_id:
         authorized = False
     if not internal and not authorized:
         raise OperationRejected('Current character edit authority is required', 'forbidden')
@@ -95,13 +105,30 @@ class CharacterUpdateService:
         self._factory, self._stage, self._recovery = session_factory, stage, recovery
 
     def _stage_intent(self, db, source, intent, dm):
-        return self._stage(db, intent.identity.session_id, intent.character_id, intent.updates,
+        updates = intent.updates
+        if intent.combat_hp_encounter_id is not None:
+            if source.version != intent.expected_version:
+                raise StagedCharacterUpdateRejected({'success': False, 'current_version': source.version,
+                    'error': 'The character sheet changed. Review combat HP again.', 'code': 'combat_hp_review_changed'})
+            review = review_combat_hp(db, source, validate_character_document(json.loads(source.character_data)))
+            if review is None or review['encounter_id'] != intent.combat_hp_encounter_id:
+                raise StagedCharacterUpdateRejected({'success': False, 'error': 'This combat HP review is no longer available',
+                    'code': 'combat_hp_review_changed'})
+            updates = {'data': {'stats': {'hp': review['hp']}}}
+        result = self._stage(db, intent.identity.session_id, intent.character_id, updates,
             intent.identity.actor_id, expected_version=intent.expected_version, bypass_owner_check=dm,
             stat_reconciliation_digest=intent.reconciliation_digest)
+        if intent.combat_hp_encounter_id is not None:
+            source.combat_hp_offer = None
+            result['applied_updates'] = updates
+        return result
 
     def _receipt(self, intent, result):
-        return dict(success=True, operation_id=intent.identity.operation_id, character_id=intent.character_id,
-                    accepted_version=result['version'], reconciliation=intent.reconciliation_digest is not None)
+        receipt = dict(success=True, operation_id=intent.identity.operation_id, character_id=intent.character_id,
+                       accepted_version=result['version'], reconciliation=intent.reconciliation_digest is not None)
+        if intent.combat_hp_encounter_id is not None:
+            receipt['combat_hp_encounter_id'] = intent.combat_hp_encounter_id
+        return receipt
 
     def _remember(self, intent, before_version=0, before_document='', result=None):
         if self._recovery.has_pending(intent.identity.session_id):
@@ -111,6 +138,7 @@ class CharacterUpdateService:
             intent.identity.session_id, intent.character_id, intent.identity.actor_id, intent.identity.operation_id,
             before_version, before_document, json.dumps(result.get('character_data', {})), deepcopy(result),
             deepcopy(intent.updates), reconciliation_digest=intent.reconciliation_digest, operation=intent.identity,
+            combat_hp_encounter_id=intent.combat_hp_encounter_id,
         ))
 
     def execute(self, intent: CharacterUpdateIntent):
@@ -131,6 +159,8 @@ class CharacterUpdateService:
                 dm = session_actor_is_dm(db, game, intent.identity.actor_id)
                 if intent.reconciliation_digest is not None and not dm:
                     raise OperationRejected('Current session DM authority is required for stat reconciliation', 'forbidden')
+                if intent.combat_hp_encounter_id is not None and source.owner_user_id != intent.identity.actor_id:
+                    raise OperationRejected('Only the character owner can save combat HP', 'forbidden')
                 receipt = find_receipt(db, intent.identity)
                 lookup_complete = True
                 receipt_found = receipt is not None

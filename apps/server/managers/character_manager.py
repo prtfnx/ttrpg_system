@@ -37,7 +37,9 @@ from service.character_update_service import (
     CharacterUpdateIntent,
     CharacterUpdateService,
     StagedCharacterUpdateRejected,
+    character_actor_can_edit,
 )
+from service.combat_hp_offers import review_combat_hp
 from service.multiclass_service import MulticlassService
 from sqlalchemy import and_, or_
 from utils.logger import setup_logger
@@ -328,6 +330,15 @@ class ServerCharacterManager:
         with SessionLocal() as db:
             return public_stat_report(inspect_stat_reconciliation(db, session_id, character_id, user_id))
 
+    def preview_combat_hp(self, session_id: int, character_id: str, user_id: int) -> dict | None:
+        with SessionLocal() as db:
+            game = db.get(GameSession, session_id)
+            source = db.query(SessionCharacter).filter_by(session_id=session_id, character_id=character_id,
+                owner_user_id=user_id, archived_at=None).one_or_none()
+            if game is None or source is None or not character_actor_can_edit(db, game, source, user_id):
+                return None
+            return review_combat_hp(db, source, validate_character_document(json.loads(source.character_data)))
+
     def stage_character_update(self, db, *args, **kwargs) -> dict[str, Any]:
         """Validate and flush under borrowed ownership; caller commits acceptance."""
         result = self.update_character(*args, **kwargs, _transaction=db)
@@ -345,6 +356,7 @@ class ServerCharacterManager:
         bypass_owner_check: bool = False,
         allow_advancement_updates: bool = False,
         stat_reconciliation_digest: str | None = None,
+        combat_hp_encounter_id: str | None = None,
         *, _transaction=None,
     ) -> Dict[str, Any]:
         """Perform a versioned update of a character's JSON data in a single DB transaction.
@@ -359,10 +371,12 @@ class ServerCharacterManager:
             if _transaction is None and request_id is not None and not allow_advancement_updates:
                 try:
                     intent = CharacterUpdateIntent.create(session_id, user_id, request_id, character_id,
-                        updates, expected_version, stat_reconciliation_digest)
+                        updates, expected_version, stat_reconciliation_digest, combat_hp_encounter_id)
                 except ValueError as exc:
                     return {'success': False, 'error': str(exc), 'code': 'invalid_payload'}
                 return self.update_operations.execute(intent)
+            if combat_hp_encounter_id is not None:
+                return {'success': False, 'error': 'Saving combat HP requires an original request identity'}
             with (SessionLocal() if _transaction is None else nullcontext(_transaction)) as db:
                 # Validate session and character presence
                 session = db.query(GameSession).filter(GameSession.id == session_id).with_for_update().first()

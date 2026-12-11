@@ -9,6 +9,7 @@ from database.database import SessionLocal
 from database.models import CombatActionJournal, CombatEncounter, GamePlayer, GameSession, User
 from pydantic import ValidationError
 from service.combat_environment import CombatEnvironmentChange, stage_combat_environment
+from service.combat_hp_offers import stage_combat_hp_offers
 from service.combat_movement import MOVEMENT_EFFECTS, CombatSpriteMovement, stage_combat_movements
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
@@ -306,6 +307,8 @@ class CombatPersistenceService:
             stored_result['combat'] = dict(stored_result['combat'])
             stored_result['combat']['state_version'] = next_version
         self._update_snapshot(encounter, state_after, next_version)
+        if command_type == 'end_combat' and encounter.phase == 'ended':
+            stage_combat_hp_offers(db, encounter, state_after.get('combatants', []))
         db.add(CombatActionJournal(
             encounter_id=encounter_id, requester_key=requester_key,
             sequence_id=sequence_id, actor_id=actor_id, command_type=command_type,

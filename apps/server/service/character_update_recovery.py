@@ -29,6 +29,7 @@ class PendingCharacterUpdate:
     updates: dict[str, Any]
     reconciliation_digest: str | None = None
     operation: OperationIdentity | None = None
+    combat_hp_encounter_id: str | None = None
 
 
 @dataclass(frozen=True)
@@ -102,7 +103,9 @@ class CharacterUpdateRecovery:
                     raise CharacterUpdateOutcomeUnknown('Actor receipt history disappeared during recovery')
                 outcome, authorized = read_character_update_outcome(db, session, attempt.operation,
                     receipt or {'character_id': attempt.character_id,
-                                'reconciliation': attempt.reconciliation_digest is not None}, internal=True)
+                                'reconciliation': attempt.reconciliation_digest is not None,
+                                **({'combat_hp_encounter_id': attempt.combat_hp_encounter_id}
+                                    if attempt.combat_hp_encounter_id is not None else {})}, internal=True)
                 return DurableCharacterResolution(receipt is not None, outcome, authorized)
             source = db.query(SessionCharacter).filter_by(
                 session_id=attempt.session_id, character_id=attempt.character_id, archived_at=None,

@@ -2,6 +2,7 @@ import { useGameStore } from '@/store';
 import type { Character } from '@/types';
 import { useCharacterUpdateCommand } from '@features/character/hooks/useCharacterUpdateCommand';
 import { CharacterSheet } from './CharacterSheetNew';
+import { CombatHpReview } from './CombatHpReview';
 
 interface CharacterSheetWindowProps {
   characterId: string;
@@ -17,5 +18,10 @@ export function CharacterSheetWindow({ characterId }: CharacterSheetWindowProps)
     submitCharacterUpdate(characterId, updates);
   };
 
-  return <CharacterSheet character={character} onSave={handleSave} />;
+  return (
+    <>
+      {character && <CombatHpReview key={characterId} characterId={characterId} ownerId={character.ownerId} />}
+      <CharacterSheet character={character} onSave={handleSave} />
+    </>
+  );
 }

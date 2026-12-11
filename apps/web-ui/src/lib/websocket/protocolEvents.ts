@@ -38,6 +38,7 @@ export type ProtocolEventMap = {
   'character-draft-saved': { success: boolean; draft?: CharacterDraft; current_draft?: CharacterDraft; error?: string };
   'character-draft-updated': ProtocolRecord;
   'character-deleted': { character_id: string };
+  'character-combat-hp-response': { requestId: string; data: Record<string, unknown> };
   'character-list-updated': ProtocolRecord;
   'character-loaded': ProtocolRecord;
   'character-log-response': ProtocolRecord;

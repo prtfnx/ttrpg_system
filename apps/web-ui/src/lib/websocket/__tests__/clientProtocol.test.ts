@@ -3141,6 +3141,22 @@ describe('WebClientProtocol', () => {
       });
     });
 
+    it('sends a combat HP save without client HP and never rebases the reviewed version', async () => {
+      const p = makeProtocol('ROOM', 7);
+      const ws = makeOpenWs(p);
+      const requestId = p.saveCombatHp('c1', 'encounter', 2);
+      p.sendBatch();
+      const [request] = JSON.parse(ws.send.mock.calls[0][0]).data.messages;
+      expect(request.message_id).toBe(requestId);
+      expect(request.data).toEqual({ character_id: 'c1', combat_hp_encounter_id: 'encounter', version: 2 });
+      ws.send.mockClear();
+      await dispatch(p, 'character_update_response', {
+        success: false, character_id: 'c1', error: 'Version conflict', current_version: 3, not_accepted: true,
+      }, { causation_id: requestId! });
+      p.sendBatch();
+      expect(ws.send).not.toHaveBeenCalled();
+    });
+
     it('does not let a duplicate receipt settle a later edit to the same character', async () => {
       const p = makeProtocol('ROOM', 7); const ws = makeOpenWs(p);
       p.updateCharacter('c1', { hp: 10 }, 2); p.sendBatch();

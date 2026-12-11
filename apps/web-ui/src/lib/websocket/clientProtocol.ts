@@ -1421,6 +1421,9 @@ export class WebClientProtocol {
       const requestId = message.causation_id ?? message.correlation_id;
       const pending = requestId ? this.pendingCharacterUpdates.get(requestId) : undefined;
       if (pending) {
+        if (requestId && pending.message.data?.combat_hp_encounter_id) {
+          emitProtocolEvent('character-combat-hp-response', { requestId, data: { outcome: 'unknown' } });
+        }
         pending.outcomeUnknown = true;
         this.characterResyncNeeded.add(pending.characterId);
         useGameStore.getState().updateCharacter(pending.characterId, { syncStatus: 'syncing' });
@@ -1876,6 +1879,11 @@ export class WebClientProtocol {
   private async handleCharacterLoadResponse(message: Message): Promise<void> {
     logger.debug('Character loaded:', message.data);
     const response = (message.data ?? {}) as Record<string, unknown>;
+    if ('combat_hp_review' in response) {
+      const requestId = message.causation_id ?? message.correlation_id;
+      if (requestId) emitProtocolEvent('character-combat-hp-response', { requestId, data: response });
+      return;
+    }
     const document = response.character_data && typeof response.character_data === 'object'
       ? response.character_data as Record<string, unknown>
       : null;
@@ -2155,6 +2163,13 @@ export class WebClientProtocol {
     const fallbackPendingEntry = fallbackEntries[0];
     const pendingKey = correlatedPending ? replyId : fallbackPendingEntry?.[0];
     const pending = correlatedPending ?? fallbackPendingEntry?.[1];
+    const combatHpSave = typeof pending?.message.data?.combat_hp_encounter_id === 'string';
+    if (combatHpSave && pendingKey) {
+      emitProtocolEvent('character-combat-hp-response', { requestId: pendingKey, data: message.data ?? {} });
+      if (success && characterId && message.data?.character_archived !== true) {
+        this.characterResyncNeeded.add(characterId);
+      }
+    }
     if (message.data?.resync_required === true && characterId) this.characterResyncNeeded.add(characterId);
 
     if (!success && pending && message.data?.not_accepted !== true
@@ -2196,6 +2211,7 @@ export class WebClientProtocol {
         && Number.isSafeInteger(parsedCurrentVersion)
         && parsedCurrentVersion >= 0
         && pending
+        && !combatHpSave
         && !pending.outcomeUnknown
         && pending.retryCount === 0
       ) {
@@ -2998,12 +3014,30 @@ export class WebClientProtocol {
       session_code: this.sessionCode
     };
     if (version !== undefined) payload.version = version;
-    const message = createMessage(MessageType.CHARACTER_UPDATE, payload);
+    return this.sendCharacterUpdateMessage(createMessage(MessageType.CHARACTER_UPDATE, payload), characterId, updates, effectiveUserId);
+  }
+
+  requestCombatHpReview(characterId: string): string | null {
+    const request = createMessage(MessageType.CHARACTER_LOAD_REQUEST, {
+      character_id: characterId, combat_hp_review: true,
+    });
+    return this.sendMessage(request) ? request.message_id ?? null : null;
+  }
+
+  saveCombatHp(characterId: string, encounterId: string, version: number): string | null {
+    if (this.userId === null) return null;
+    const request = createMessage(MessageType.CHARACTER_UPDATE, {
+      character_id: characterId, combat_hp_encounter_id: encounterId, version,
+    });
+    return this.sendCharacterUpdateMessage(request, characterId, {}, this.userId) ? request.message_id ?? null : null;
+  }
+
+  private sendCharacterUpdateMessage(message: Message, characterId: string, updates: Record<string, unknown>, userId: number): boolean {
     if (message.message_id) {
       this.pendingCharacterUpdates.set(message.message_id, {
         characterId,
         updates,
-        userId: effectiveUserId,
+        userId,
         retryCount: 0,
         message,
         sent: false,

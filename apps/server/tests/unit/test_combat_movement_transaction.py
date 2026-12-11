@@ -174,6 +174,23 @@ async def test_revert_rolls_back_all_inverse_moves_if_a_saved_destination_is_occ
         assert db.query(models.CombatActionJournal).count() == 2
 
 
+async def test_revert_preserves_a_token_position_edited_after_the_recorded_move(game):
+    assert (await game.command([game.move()])).type == MessageType.ACTION_RESULT
+    game.table.move_entity(game.hero.entity_id, (175, 100))
+    with game.factory() as db:
+        crud.save_table_to_db(db, game.table, db.query(models.GameSession).one().id)
+
+    result = await game.command([{"type": "revert_action", "actor_id": "__dm__"}], sequence=3)
+
+    assert result.type == MessageType.ACTION_REJECTED
+    assert "changed after the recorded action" in result.data["reason"]
+    assert game.hero.position == (175, 100)
+    with game.factory() as db:
+        assert db.query(models.Entity).filter_by(sprite_id="hero").one().position_x == 175
+        assert db.query(models.CombatEncounter).one().state_version == 2
+        assert db.query(models.CombatActionJournal).count() == 2
+
+
 async def test_revert_rejects_a_stale_encounter_version(game):
     assert (await game.command([game.move()])).type == MessageType.ACTION_RESULT
     before = CombatEngine.get_state(game.code)
@@ -487,7 +504,9 @@ async def test_unresolved_revert_publishes_inverse_only_after_commit_is_proven(g
     assert bool(replay.data.get("duplicate")) is committed
     assert game.hero.position == (100, 100)
     publish.assert_awaited_once()
-    [effect] = publish.await_args.args[1]
+    publication = publish.await_args
+    assert publication is not None
+    [effect] = publication.args[1]
     assert effect.before == (150, 100) and effect.after == (100, 100)
 
 

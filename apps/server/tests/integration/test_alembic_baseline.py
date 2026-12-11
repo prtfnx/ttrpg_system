@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 
 SERVER_ROOT = Path(__file__).resolve().parents[2]
 ALEMBIC_INI = SERVER_ROOT / "alembic.ini"
-HEAD_REVISION = "0018_combat_move_effects"
+HEAD_REVISION = "0019_combat_hp_offers"
 
 
 def _config(monkeypatch, database_url: str) -> Config:

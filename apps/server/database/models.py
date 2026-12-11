@@ -414,6 +414,7 @@ class SessionCharacter(Base):
     character_name: Mapped[str] = mapped_column(String(255), nullable=False)
     character_data: Mapped[str] = mapped_column(Text, nullable=False)  # JSON blob of character data
     owner_user_id: Mapped[int] = mapped_column(Integer, ForeignKey("users.id"), nullable=False)
+    combat_hp_offer: Mapped[dict | None] = mapped_column(JSON(none_as_null=True), nullable=True)
 
     # Timestamps
     created_at: Mapped[Optional[datetime]] = mapped_column(DateTime, default=utc_now)

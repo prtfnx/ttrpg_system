@@ -333,14 +333,23 @@ The server records:
 - a journal row in `combat_actions`.
 
 The current encounter snapshot is updated after each accepted command. This
-allows mid-round restore and durable DM revert for encounter-only changes.
-Revert rejects token movement, batches containing it, and reaction settlement.
-Send Revert on its own. For authenticated movement, token positions, the journal
-entry, and the encounter snapshot commit together. A client receiving an accepted
-receipt with a resync hint reloads the encounter table when it is active.
-A known persistence failure restores the previous live state. An uncertain
-commit quarantines further mutations until durable receipt reconciliation.
-Legacy direct callers that supply a movement callback own its persistence.
+allows mid-round restore and lets the DM revert the latest eligible journal
+entry, including a move or a batch containing movement. The DM panel sends
+Revert on its own with the displayed encounter ID and state version.
+
+Revert restores the preceding combat snapshot and undoes recorded token moves
+in reverse order, restoring the exact saved positions and obstacle geometry.
+The inverse moves, new receipt and incremented encounter version commit
+together. Revert rejects stale requests, changed or missing tokens, occupied
+return positions, and older movement entries without recorded effects. Map
+edits use the terrain and cover controls. Reaction settlement, reopening a
+pending movement and reverting a Revert are ineligible.
+
+A client receiving an accepted receipt with a resync hint reloads the
+encounter table when it is active. A known persistence failure restores the
+previous live state. An uncertain commit quarantines further mutations until
+durable receipt reconciliation. Legacy direct callers that supply a movement
+callback own its persistence.
 
 Synchronous combat database work runs in worker threads while the per-session
 mutation lock remains held. This includes duplicate-command lookup, accepted

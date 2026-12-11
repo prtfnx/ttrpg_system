@@ -305,8 +305,7 @@ binding freshness and current documentation checks passed.
 ## Movement and environment follow-up, 9 December 2026
 
 Live terrain and cover edits participate in the combat transaction. The
-review follow-up guards Revert for commands that move tokens or settle
-reactions, reloads an active table after a combat resync receipt, and
+review follow-up reloads an active table after a combat resync receipt and
 validates the same integer endpoint that authenticated movement stores.
 Full cover rejects execution before resources are spent. A shared 8,192-cell
 terrain limit keeps authoritative maps usable by the browser planner.
@@ -314,5 +313,15 @@ Wall tools expose the implemented two-sided behavior.
 
 The WASM planner and full server validator compare collision-free routes
 using the same crossed-cell and diagonal cost rules used for route validation.
-Atomic undo of token movement, persistent combat aftermath, and one-way wall
-mechanics remain future design phases.
+Persistent combat aftermath and one-way wall mechanics remain future design
+phases.
+
+## Atomic movement undo, 10 December 2026
+
+The latest eligible combat journal entry can restore both the encounter and
+recorded token movement. Undo validates the saved token and destination,
+applies inverse moves in reverse order, and commits them with the new receipt.
+The DM panel binds the request to its displayed encounter and version.
+Legacy movement entries without saved effects and reaction settlement remain
+ineligible. The existing receipt recovery path also handles uncertain undo
+commits.

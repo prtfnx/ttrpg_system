@@ -218,6 +218,17 @@ DM-only command groups:
 - `skip_turn`;
 - `revert_action`.
 
+Send `revert_action` as the only command in its envelope. The DM panel sends
+`combat_id` and `expected_state_version` for the displayed state. A successful
+Revert restores the snapshot before the latest journal entry and reverses its
+recorded token movement in the same transaction. It writes a new receipt and
+increments the encounter version. Retrying the same sequence returns its
+receipt without applying the inverse again.
+
+The latest entry must be eligible. Revert rejects movement entries without
+saved effects, token conflicts, terrain or cover changes, reaction settlement,
+any restoration that would reopen a pending move, and a prior Revert.
+
 Owner-or-DM commands:
 
 - `roll_initiative`;

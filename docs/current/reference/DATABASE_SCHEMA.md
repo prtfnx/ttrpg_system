@@ -259,6 +259,8 @@ this field, and restore supplies it to the combat domain. Public projections
 expose only the authorized summary/prompt contract, never this stored document.
 
 Revision `0018_combat_move_effects` adds nullable
-`combat_actions.movement_effects_json`. It reserves private storage for exact
-movement effects on new journal entries. Existing rows retain their receipts
-and have a null movement-effects field.
+`combat_actions.movement_effects_json`. New accepted moves store their ordered
+table and token identities, layer, obstacle type, and before/after positions and
+geometry here. Revert stores its own inverse effects in the same transaction
+as the token updates and encounter snapshot. This recovery data is private.
+Existing rows retain their receipts and have a null movement-effects field.

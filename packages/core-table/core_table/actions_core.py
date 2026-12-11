@@ -1216,7 +1216,7 @@ class ActionsCore(AsyncActionsProtocol):
                 expected_version,
                 bypass_owner_check=bypass_owner_check,
                 stat_reconciliation_digest=stat_reconciliation_digest,
-                **({'combat_hp_encounter_id': combat_hp_encounter_id} if combat_hp_encounter_id is not None else {}),
+                combat_hp_encounter_id=combat_hp_encounter_id,
             )
 
             outcome = {name: result[name] for name in ('operation_id', 'accepted_version', 'replayed',

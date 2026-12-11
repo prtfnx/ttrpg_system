@@ -497,6 +497,19 @@ class _CharactersMixin(_CharacterOutcomesMixin):
                 'error': f'Session {session_code} not found'
             })
 
+        if msg.data.get('combat_hp_review') is True:
+            from managers.character_manager import get_server_character_manager
+            try:
+                Message.from_dict(msg.to_dict())
+                review = await run_blocking(get_server_character_manager().preview_combat_hp,
+                    session_id, character_id, user_id)
+                return Message(MessageType.CHARACTER_LOAD_RESPONSE,
+                    {'success': True, 'character_id': character_id, 'combat_hp_review': review})
+            except Exception:
+                logger.exception('Combat HP review could not be loaded')
+                return Message(MessageType.CHARACTER_LOAD_RESPONSE, {'success': False, 'character_id': character_id,
+                    'combat_hp_review': None, 'error': 'Combat HP review unavailable'})
+
         result = await self.actions.load_character(
             session_id,
             character_id,
@@ -644,6 +657,15 @@ class _CharactersMixin(_CharacterOutcomesMixin):
         session_id = self._get_session_id(msg)
 
         reconciliation_digest = None
+        combat_hp_encounter_id = None
+        if 'combat_hp_encounter_id' in msg.data:
+            try:
+                Message.from_dict(msg.to_dict())
+            except ValueError:
+                return Message(MessageType.CHARACTER_UPDATE_RESPONSE, {'success': False, 'character_id': character_id,
+                    'error': 'Saving combat HP requires an encounter and the reviewed character version'})
+            combat_hp_encounter_id = msg.data['combat_hp_encounter_id']
+            updates = {}
         if 'stat_reconciliation' in msg.data:
             try:
                 Message.from_dict(msg.to_dict())  # Also protect direct handler callers.
@@ -667,7 +689,7 @@ class _CharactersMixin(_CharacterOutcomesMixin):
                 return Message(MessageType.CHARACTER_UPDATE_RESPONSE, {'success': False, 'character_id': character_id,
                     'error': 'Stat reconciliation preview unavailable'})
 
-        if not character_id or not updates and reconciliation_digest is None:
+        if not character_id or not updates and reconciliation_digest is None and combat_hp_encounter_id is None:
             return Message(MessageType.CHARACTER_UPDATE_RESPONSE, {'success': False, 'error': 'character_id and updates are required'})
 
         if not session_id:
@@ -687,6 +709,7 @@ class _CharactersMixin(_CharacterOutcomesMixin):
                     session_id=session_id, character_id=character_id, updates=updates, user_id=user_id,
                     expected_version=version, bypass_owner_check=is_dm(self._get_client_role(client_id)),
                     **({'stat_reconciliation_digest': reconciliation_digest} if reconciliation_digest is not None else {}),
+                    **({'combat_hp_encounter_id': combat_hp_encounter_id} if combat_hp_encounter_id is not None else {}),
                 )
             finally:
                 character_update_request_id.reset(request_scope)
@@ -696,7 +719,7 @@ class _CharactersMixin(_CharacterOutcomesMixin):
                 recovered = await self._recover_pending_character_update(msg, client_id, tables_owned=True)
                 return recovered or self._character_uncertain_response(character_id)
             if result.success and result_data.get('operation_id'):
-                applied = result_data.get('applied_updates', updates) if reconciliation_digest is not None else updates
+                applied = result_data.get('applied_updates', updates)
                 return await self._accept_durable_character_result(msg, client_id, result_data, applied, session_id, user_id)
 
             if result.success:

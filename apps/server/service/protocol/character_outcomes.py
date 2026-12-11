@@ -30,7 +30,8 @@ class _CharacterOutcomesMixin(_ProtocolBase):
                                     message_type=MessageType.CHARACTER_UPDATE_RESPONSE):
         response = {'success': committed, 'character_id': character_id,
             **{key: data[key] for key in ('operation_id', 'accepted_version', 'replayed',
-                'resync_required', 'character_archived', 'new_class', 'accepted_level') if key in data}}
+                'resync_required', 'character_archived', 'new_class', 'accepted_level',
+                'combat_hp_encounter_id') if key in data}}
         if committed:
             response['version'] = data.get('version')
         else:
@@ -45,9 +46,10 @@ class _CharacterOutcomesMixin(_ProtocolBase):
         if request.type == MessageType.MULTICLASS_REQUEST:
             return MulticlassIntent.from_request(session_id, user_id, request.message_id, request.data)
         payload, options = request.data, request.data.get('stat_reconciliation') or {}
+        combat_hp_encounter_id = payload.get('combat_hp_encounter_id')
         return CharacterUpdateIntent.create(session_id, user_id, request.message_id, payload['character_id'],
-            {} if options else payload.get('updates') or payload.get('character_data'),
-            payload.get('version'), options.get('expected_digest'))
+            {} if options or combat_hp_encounter_id is not None else payload.get('updates') or payload.get('character_data'),
+            payload.get('version'), options.get('expected_digest'), combat_hp_encounter_id)
 
     def _remember_character_installation(self, request, data, session_id, user_id):
         from managers.character_manager import get_server_character_manager

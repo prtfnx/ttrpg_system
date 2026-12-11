@@ -1809,9 +1809,10 @@ def test_combat_outcome_lookup_rejects_repeatable_read_snapshots(postgresql_engi
 
 
 @pytest.mark.parametrize("fail_after_token_flush", [False, True])
-@pytest.mark.parametrize("reconcile_stats", [False, True])
-def test_character_source_and_linked_stats_share_transaction(postgresql_engine, monkeypatch, fail_after_token_flush, reconcile_stats):
+@pytest.mark.parametrize("operation", ["update", "reconcile", "combat_hp"])
+def test_character_source_and_linked_stats_share_transaction(postgresql_engine, monkeypatch, fail_after_token_flush, operation):
     from managers import character_manager
+    from service.character_update_service import CharacterUpdateIntent
 
     suffix = uuid.uuid4().hex[:12]
     character_id, table_id, sprite_id = (str(uuid.uuid4()) for _ in range(3))
@@ -1855,8 +1856,10 @@ def test_character_source_and_linked_stats_share_transaction(postgresql_engine, 
 
             monkeypatch.setattr(character_manager, "stage_character_token_stats", stage_and_maybe_fail)
             manager = character_manager.ServerCharacterManager()
-            target_stats = {"hp": 0, "maxHp": 30, "ac": 15}
-            if reconcile_stats:
+            original_stats = {"hp": 20, "maxHp": 20, "ac": 12}
+            offer = {"encounter_id": "ended-combat", "hp": 0}
+            target_stats = {**original_stats, "hp": 0} if operation == "combat_hp" else {"hp": 0, "maxHp": 30, "ac": 15}
+            if operation == "reconcile":
                 with factory() as db:
                     source = db.query(models.SessionCharacter).filter_by(character_id=character_id).one()
                     document = json.loads(source.character_data)
@@ -1866,6 +1869,14 @@ def test_character_source_and_linked_stats_share_transaction(postgresql_engine, 
                 plan = manager.preview_stat_reconciliation(session_id, character_id, owner_id)
                 result = manager.update_character(session_id, character_id, {}, owner_id,
                     stat_reconciliation_digest=plan['expected_digest'])
+            elif operation == "combat_hp":
+                with factory() as db:
+                    db.query(models.SessionCharacter).filter_by(character_id=character_id).one().combat_hp_offer = offer
+                    db.commit()
+                result = manager.update_operations.execute(CharacterUpdateIntent.create(
+                    session_id, owner_id, "combat-hp-save", character_id, {}, 1,
+                    combat_hp_encounter_id=offer["encounter_id"],
+                ))
             else:
                 result = manager.update_character(session_id, character_id,
                     {"data": {"stats": target_stats}}, owner_id, expected_version=1)
@@ -1873,14 +1884,13 @@ def test_character_source_and_linked_stats_share_transaction(postgresql_engine, 
             with factory() as db:
                 source = db.query(models.SessionCharacter).filter_by(character_id=character_id).one()
                 token = db.query(models.Entity).filter_by(sprite_id=sprite_id).one()
-                expected = {"hp": 20, "maxHp": 20, "ac": 12} if fail_after_token_flush else {
-                    "hp": 0, "maxHp": 30, "ac": 15,
-                }
-                assert json.loads(source.character_data)["data"]["stats"] == (target_stats if reconcile_stats else expected)
+                expected = original_stats if fail_after_token_flush else target_stats
+                assert json.loads(source.character_data)["data"]["stats"] == (target_stats if operation == "reconcile" else expected)
                 assert (token.hp, token.max_hp, token.ac) == (expected["hp"], expected["maxHp"], expected["ac"])
                 assert source.version == (1 if fail_after_token_flush else 2)
                 has_logs = db.query(models.CharacterLog).filter_by(character_id=character_id).count() > 0
                 assert has_logs is not fail_after_token_flush
+                assert source.combat_hp_offer == (offer if operation == "combat_hp" and fail_after_token_flush else None)
         finally:
             outer.rollback()
 

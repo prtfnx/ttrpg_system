@@ -10,6 +10,7 @@ from core_table.server import TableManager
 from database import crud, models
 from managers import character_manager
 from service.combat_engine import CombatEngine
+from service.combat_persistence_service import CombatPersistenceService
 from service.protocol import characters
 from service.protocol.base import ServerProtocol
 from service.session_operation_receipts import OperationIdentity, stage_receipt
@@ -35,6 +36,9 @@ async def reconcile(linked, options):
 @pytest.fixture
 def linked(test_db, test_db_engine, test_game_session, monkeypatch):
     factory = sessionmaker(bind=test_db_engine, expire_on_commit=False)
+    monkeypatch.setattr("database.database.SessionLocal", factory)
+    monkeypatch.setattr("service.canvas_persistence_service.SessionLocal", factory)
+    monkeypatch.setattr("service.protocol.combat.SessionLocal", factory)
     monkeypatch.setattr(character_manager, "SessionLocal", factory)
     monkeypatch.setattr(character_manager, "_server_character_manager", character_manager.ServerCharacterManager())
     manager = TableManager(test_db)
@@ -96,6 +100,100 @@ def saved_state(linked):
         return (character.version, json.loads(character.character_data),
                 [(e.hp, e.max_hp, e.ac) for e in db.query(models.Entity).order_by(models.Entity.id)],
                 db.query(models.CharacterLog).count())
+
+
+async def character_request(linked, request, client="dm"):
+    await linked.proto.handle_client(request, client)
+    return next(message for message in reversed(linked.responses) if message.causation_id == request.message_id)
+
+
+async def end_combat_with_zero_hp(linked):
+    linked.proto.combat_persistence_service = CombatPersistenceService(linked.factory)
+    table_id = str(linked.tables[0].table_id)
+    started = await character_request(linked, Message(MessageType.COMBAT_COMMAND, {
+        "sequence_id": 1, "commands": [{"type": "start_combat", "actor_id": "__dm__", "table_id": table_id,
+                                        "entity_ids": [linked.tokens[0].sprite_id]}],
+    }))
+    assert started.type == MessageType.ACTION_RESULT, started.data
+    damaged = await character_request(linked, Message(MessageType.COMBAT_COMMAND, {
+        "sequence_id": 2, "commands": [{"type": "dm_override", "actor_id": linked.tokens[0].sprite_id,
+                                        "override_type": "set_hp", "value": 0}],
+    }))
+    assert damaged.type == MessageType.ACTION_RESULT, damaged.data
+    ended = await character_request(linked, Message(MessageType.COMBAT_COMMAND, {
+        "sequence_id": 3, "commands": [{"type": "end_combat", "actor_id": "__dm__"}],
+    }))
+    assert ended.type == MessageType.ACTION_RESULT, ended.data
+    return started.data["combat"]["combat_id"]
+
+
+async def test_combat_hp_is_owner_reviewed_and_saved_once_with_linked_projections(linked, monkeypatch):
+    encounter_id = await end_combat_with_zero_hp(linked)
+    assert saved_state(linked)[2] == [(20, 20, 12)] * 3
+    preview = Message(MessageType.CHARACTER_LOAD_REQUEST,
+        {"character_id": linked.character_id, "combat_hp_review": True})
+    offered = await character_request(linked, preview)
+    assert offered.data["combat_hp_review"] == {
+        "encounter_id": encounter_id, "current_hp": 20, "hp": 0, "version": 1,
+    }
+    payload = {"character_id": linked.character_id, "combat_hp_encounter_id": encounter_id, "version": 1}
+    assert (await linked.update({"name": "Edited"})).data["success"]
+    stale = await character_request(linked, Message(MessageType.CHARACTER_UPDATE, payload))
+    assert not stale.data["success"] and stale.data["not_accepted"] and stale.data["current_version"] == 2
+    assert saved_state(linked)[2] == [(20, 20, 12)] * 3
+
+    request = Message(MessageType.CHARACTER_UPDATE, {**payload, "version": 2})
+    accepted = await character_request(linked, request)
+    assert accepted.data["success"] and accepted.data["combat_hp_encounter_id"] == encounter_id
+    assert saved_state(linked)[2] == [(0, 20, 12)] * 3
+    assert [token.hp for token in linked.tokens[:2]] == [0, 0]
+    assert (await character_request(linked, preview)).data["combat_hp_review"] is None
+
+    monkeypatch.setattr(character_manager, "_server_character_manager", character_manager.ServerCharacterManager())
+    replay = await character_request(linked, request)
+    assert replay.data["success"] and replay.data["replayed"] and replay.data["version"] == 3
+    assert (await linked.update({"data": {"stats": {"hp": 10}}}, version=3)).data["success"]
+    consumed = await character_request(linked, Message(MessageType.CHARACTER_UPDATE, {**payload, "version": 4}))
+    assert not consumed.data["success"] and consumed.data["code"] == "combat_hp_review_changed"
+    assert saved_state(linked)[2] == [(10, 20, 12)] * 3
+
+
+async def test_combat_hp_review_and_apply_are_private_to_the_character_owner(linked):
+    encounter_id = await end_combat_with_zero_hp(linked)
+    with linked.factory() as db:
+        other = models.User(username="other-combat-dm", hashed_password="unused")
+        db.add(other)
+        db.flush()
+        db.add(models.GamePlayer(session_id=linked.session_id, user_id=other.id, role="co_dm"))
+        db.commit()
+    linked.proto.session_manager.client_info["other"] = {"user_id": other.id, "role": "co_dm"}
+    preview = await character_request(linked, Message(MessageType.CHARACTER_LOAD_REQUEST,
+        {"character_id": linked.character_id, "combat_hp_review": True}), "other")
+    assert preview.data["combat_hp_review"] is None
+    forbidden = await character_request(linked, Message(MessageType.CHARACTER_UPDATE,
+        {"character_id": linked.character_id, "combat_hp_encounter_id": encounter_id, "version": 1}), "other")
+    assert not forbidden.data["success"] and forbidden.data["code"] == "forbidden"
+    assert saved_state(linked)[2] == [(20, 20, 12)] * 3
+
+
+@pytest.mark.parametrize("committed", [False, True])
+async def test_combat_hp_save_recovers_the_original_commit_and_offer_consumption(linked, monkeypatch, committed):
+    encounter_id = await end_combat_with_zero_hp(linked)
+    recovery, lookup = lose_character_commit_response(linked, monkeypatch, committed, unavailable=True)
+    request = Message(MessageType.CHARACTER_UPDATE,
+        {"character_id": linked.character_id, "combat_hp_encounter_id": encounter_id, "version": 1})
+    response = await character_request(linked, request)
+    assert response.type == MessageType.ERROR and response.data["outcome"] == "unknown"
+    assert [token.hp for token in linked.tokens[:2]] == [20, 20]
+
+    monkeypatch.setattr(recovery, "_lookup", lookup)
+    resolved = await character_request(linked, request)
+    assert resolved.data["success"] is committed
+    assert not linked.proto._has_pending_writes()
+    assert [token.hp for token in linked.tokens[:2]] == ([0, 0] if committed else [20, 20])
+    with linked.factory() as db:
+        assert (db.query(models.SessionCharacter).one().combat_hp_offer is None) is committed
+        assert db.query(models.SessionOperationReceipt).count() == int(committed)
 
 
 @pytest.mark.parametrize('committed', [False, True])

@@ -1196,7 +1196,10 @@ class ActionsCore(AsyncActionsProtocol):
                 message=f"Server error: {str(e)}"
             )
 
-    async def update_character(self, session_id: int, character_id: str, updates: Dict[str, Any], user_id: int, expected_version: Optional[int] = None, bypass_owner_check: bool = False, stat_reconciliation_digest: Optional[str] = None) -> ActionResult:
+    async def update_character(self, session_id: int, character_id: str, updates: Dict[str, Any], user_id: int,
+                               expected_version: Optional[int] = None, bypass_owner_check: bool = False,
+                               stat_reconciliation_digest: Optional[str] = None,
+                               combat_hp_encounter_id: Optional[str] = None) -> ActionResult:
         """Apply partial updates (delta) to a character using server-side manager with optimistic concurrency."""
         from service.character_update_recovery import CharacterUpdateOutcomeUnknown
 
@@ -1213,10 +1216,12 @@ class ActionsCore(AsyncActionsProtocol):
                 expected_version,
                 bypass_owner_check=bypass_owner_check,
                 stat_reconciliation_digest=stat_reconciliation_digest,
+                **({'combat_hp_encounter_id': combat_hp_encounter_id} if combat_hp_encounter_id is not None else {}),
             )
 
             outcome = {name: result[name] for name in ('operation_id', 'accepted_version', 'replayed',
-                'resync_required', 'recovery_required', 'not_accepted', 'character_archived', 'code') if name in result}
+                'resync_required', 'recovery_required', 'not_accepted', 'character_archived', 'combat_hp_encounter_id',
+                'code') if name in result}
 
             if result.get('success'):
                 logger.info(f"Character {character_id} updated to version {result.get('version')}")

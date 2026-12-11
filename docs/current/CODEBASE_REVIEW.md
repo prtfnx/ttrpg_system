@@ -313,8 +313,7 @@ Wall tools expose the implemented two-sided behavior.
 
 The WASM planner and full server validator compare collision-free routes
 using the same crossed-cell and diagonal cost rules used for route validation.
-Persistent combat aftermath and one-way wall mechanics remain future design
-phases.
+One-way wall mechanics remain a future design phase.
 
 ## Atomic movement undo, 10 December 2026
 
@@ -325,3 +324,12 @@ The DM panel binds the request to its displayed encounter and version.
 Legacy movement entries without saved effects and reaction settlement remain
 ineligible. The existing receipt recovery path also handles uncertain undo
 commits.
+
+## Owner-reviewed combat HP, 10 December 2026
+
+Combat completion records a pending HP review for eligible linked player
+characters. The character owner compares final combat HP with the sheet
+and explicitly saves the reviewed version. The save updates the sheet and
+same-session linked tokens and consumes the offer in the existing durable
+character transaction. Regression coverage includes zero HP, privacy, stale
+reviews, replay after restart and lost commit responses.

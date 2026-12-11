@@ -562,5 +562,10 @@ cosmetics remain receipt-only while the token is in combat.
 Combat entry reads current linked source values and fails closed on unavailable/
 invalid/archived data instead of accepting client/stale-token fallbacks.
 Persistent sheet updates and their recovery install persistent token projections
-without modifying active encounter resources. Completion performs no write-back.
+without modifying active encounter resources. Combat completion stages the
+pending HP offer with its accepted snapshot under the session lock. An
+explicit character-owner save consumes the reviewed offer with the source
+version, linked-token changes and original-request receipt. A known failure
+leaves the offer available. Uncertain outcomes use the character receipt
+recovery barrier before publishing token projections.
 Real database/served qualification remains separate.

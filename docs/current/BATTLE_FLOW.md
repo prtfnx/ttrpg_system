@@ -470,8 +470,17 @@ their receipt recovery path. They do not heal, damage, change AC or replenish
 resources in the active encounter. Combat commands own those values until removal
 or completion. Raw sprite writes cannot change active token links/controllers/
 saved HP/max-HP/AC or delete the token, even after restart. Cosmetics and the
-existing DM movement override keep their rules. Completion performs no implicit
-HP write-back; a later encounter starts from the then-current persistent source.
+existing DM movement override keep their rules. Ending combat records a
+pending HP review for each eligible player character. Eligibility requires
+exactly one combatant with that character link and a matching saved token on
+the encounter table.
+
+After combat, the character owner can open the sheet, choose **Review combat
+HP**, compare current sheet HP with the final combat HP, and choose **Save
+combat HP**. The save requires the reviewed encounter and sheet version. A
+newer sheet edit or combat result requires a fresh review. Reviews are
+available between encounters, and the final HP must fit the sheet's current
+maximum. Later encounters start from the persistent sheet.
 
 ## Critical damage resolution
 

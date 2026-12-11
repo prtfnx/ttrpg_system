@@ -107,6 +107,22 @@ NPC creation and guarded repair are implemented below; conflicting or invalid
 legacy sources still require an explicit decision. This is not a universal
 stat-ownership or receipt guarantee.
 
+### Reviewing combat HP
+
+After an eligible encounter ends, the character owner can choose **Review
+combat HP** in the character sheet window. The review shows the current sheet
+HP and the encounter's final HP. **Save combat HP** applies the reviewed
+value to `data.stats.hp` and updates the same-session linked tokens through
+the existing character transaction.
+
+The server validates ownership, the reviewed encounter, and the sheet
+version again on save. Saving consumes the offer atomically with the sheet,
+token updates, and original-request receipt. A newer eligible result
+replaces the pending offer. The browser retains an uncertain write for
+receipt recovery and requires a fresh review after a confirmed version
+conflict. The feature covers current HP for eligible linked player
+characters from encounters completed after migration.
+
 Current field boundaries must remain explicit:
 
 | State | Current owner | Remaining consistency work |

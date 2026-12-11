@@ -179,7 +179,7 @@ apps/server/database/alembic/versions/
 ```
 
 The PostgreSQL baseline is `0001_postgresql_baseline`; incremental revisions
-through the current `0018_combat_move_effects` head add later behavior.
+through the current `0019_combat_hp_offers` head add later behavior.
 `0007_demo_guest_expiry` adds guest expiry and revokes the legacy demo host;
 `0008_application_writer` seeds the owner record and installs PostgreSQL
 statement triggers. `0009_table_previews` adds `preview_image`, `preview_etag`,
@@ -264,3 +264,10 @@ table and token identities, layer, obstacle type, and before/after positions and
 geometry here. Revert stores its own inverse effects in the same transaction
 as the token updates and encounter snapshot. This recovery data is private.
 Existing rows retain their receipts and have a null movement-effects field.
+
+Revision `0019_combat_hp_offers` adds nullable
+`session_characters.combat_hp_offer`. It holds the latest eligible completed
+encounter ID and final HP for one character. Ending combat records the offer
+with the encounter snapshot. An owner save clears it with the sheet write,
+linked-token updates, and receipt. Existing character rows begin with no
+pending offer.

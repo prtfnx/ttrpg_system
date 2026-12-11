@@ -67,6 +67,7 @@ test('reconstructs exact request identity from native tab storage', () => {
 
 test.each([
   [MessageType.CHARACTER_UPDATE, { character_id: 'hero', updates: { name: 'Saved' }, version: 3 }, 'character_update'],
+  [MessageType.CHARACTER_UPDATE, { character_id: 'hero', combat_hp_encounter_id: 'encounter', version: 3 }, 'character_update'],
   [MessageType.MULTICLASS_REQUEST, { character_id: 'hero', new_class: 'rogue', version: 3 }, 'character_multiclass'],
   [MessageType.ENCOUNTER_ROLL, { encounter_id: 'original', choice_id: 'door', bonus: 2 }, 'choice_encounter'],
 ])('retains extended %s original bodies in native tab storage', (type, data, domain) => {

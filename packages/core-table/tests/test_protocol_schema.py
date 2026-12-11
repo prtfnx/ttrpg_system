@@ -29,6 +29,14 @@ def test_moderation_unknown_uses_the_shared_uncertainty_code_and_explicit_domain
         Message.from_dict({**message, 'data': {**message['data'], 'domain': 'unregistered'}})
 
 
+@pytest.mark.parametrize("extra", [{"hp": 0}, {"updates": {"hp": 0}}, {"version": False}, {"version": None}])
+def test_combat_hp_save_requires_a_version_and_accepts_only_an_encounter_reference(extra):
+    data = {"character_id": "hero", "combat_hp_encounter_id": "encounter", "version": 3}
+    Message.from_dict(Message(MessageType.CHARACTER_UPDATE, data).to_dict())
+    with pytest.raises(ValueError, match="Invalid protocol message"):
+        Message.from_dict(Message(MessageType.CHARACTER_UPDATE, {**data, **extra}).to_dict())
+
+
 @pytest.mark.parametrize('extra', [{}, {'source_table_id': '51f0094e-66af-4f2d-91e1-b0caef9d33ed'},
     {'table_data': {'layers': {}}}])
 def test_table_create_copy_and_import_have_original_wire_identity(extra):

@@ -5680,6 +5680,62 @@
     {
       "if": {
         "properties": {"type": {"const": "character_update"},
+          "data": {"type": "object", "required": ["combat_hp_encounter_id"]}},
+        "required": ["type", "data"]
+      },
+      "then": {"properties": {"data": {
+        "type": "object", "required": ["character_id", "combat_hp_encounter_id", "version"],
+        "additionalProperties": false,
+        "properties": {
+          "character_id": {"type": "string", "minLength": 1, "maxLength": 64},
+          "combat_hp_encounter_id": {"type": "string", "minLength": 1, "maxLength": 36},
+          "version": {"type": "integer", "minimum": 1, "maximum": 9007199254740991}
+        }
+      }}}
+    },
+    {
+      "if": {
+        "properties": {"type": {"const": "character_load_request"},
+          "data": {"type": "object", "required": ["combat_hp_review"]}},
+        "required": ["type", "data"]
+      },
+      "then": {"properties": {"data": {
+        "type": "object", "required": ["character_id", "combat_hp_review"], "additionalProperties": false,
+        "properties": {
+          "character_id": {"type": "string", "minLength": 1, "maxLength": 64},
+          "combat_hp_review": {"const": true}
+        }
+      }}}
+    },
+    {
+      "if": {
+        "properties": {"type": {"const": "character_load_response"},
+          "data": {"type": "object", "required": ["combat_hp_review"]}},
+        "required": ["type", "data"]
+      },
+      "then": {"properties": {"data": {
+        "type": "object", "required": ["success", "character_id", "combat_hp_review"], "additionalProperties": false,
+        "properties": {
+          "success": {"type": "boolean"},
+          "character_id": {"type": "string", "minLength": 1, "maxLength": 64},
+          "combat_hp_review": {"oneOf": [
+            {"type": "null"},
+            {"type": "object", "required": ["encounter_id", "hp", "current_hp", "version"],
+              "additionalProperties": false,
+              "properties": {
+                "encounter_id": {"type": "string", "minLength": 1, "maxLength": 36},
+                "hp": {"type": "integer", "minimum": 0, "maximum": 1000000},
+                "current_hp": {"type": ["integer", "null"], "minimum": 0, "maximum": 1000000},
+                "version": {"type": "integer", "minimum": 1, "maximum": 9007199254740991}
+              }}
+          ]},
+          "error": {"type": "string"}
+        }
+      }}}
+    },
+    {
+      "if": {
+        "properties": {"type": {"const": "character_update"},
           "data": {"type": "object", "required": ["stat_reconciliation"]}},
         "required": ["type", "data"]
       },

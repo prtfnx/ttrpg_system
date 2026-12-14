@@ -1,5 +1,6 @@
 ﻿import { useGameStore } from '@/store';
 import { DND_DISTANCES } from '@/utils/unitConverter';
+import type { WallData } from '@/store';
 import { AssetManager } from '@features/assets';
 import { GridControls, LayerPanel } from '@features/canvas';
 import { useLayerHotkeys } from '@features/canvas/hooks';
@@ -21,6 +22,7 @@ import { PolygonConfigModal } from './PolygonConfigModal';
 import { TextSpriteTool } from './TextSprite';
 import styles from './ToolsPanel.module.css';
 import { WallConfigModal } from './WallConfigModal';
+import { WALL_DIRECTION_LABELS } from '../utils/wallVisuals';
 
 import type { UserInfo } from '@features/auth';
 const PLAYER_PERMITTED_LAYERS = [
@@ -106,8 +108,6 @@ export function ToolsPanel({ userInfo: _userInfo }: ToolsPanelProps) {
     setActiveTool
   } = useGameStore();
   const walls = useGameStore(s => s.walls);
-  const removeWall = useGameStore(s => s.removeWall);
-  const clearWalls = useGameStore(s => s.clearWalls);
   const sessionRole = useGameStore(s => s.sessionRole) ?? 'player';
   const dmMode = isDM(sessionRole);
   const elevatedMode = isElevated(sessionRole);
@@ -342,14 +342,27 @@ export function ToolsPanel({ userInfo: _userInfo }: ToolsPanelProps) {
                 <div className={styles.wallListHeader}>
                   <h4 className={styles.wallListTitle}>Walls ({tableWalls.length})</h4>
                   <button className={styles.toolButton} onClick={() => {
-                    clearWalls();
-                    if (ProtocolService.hasProtocol())
-                      tableWalls.forEach(w => ProtocolService.getProtocol().removeWall(w.wall_id));
+                    if (!ProtocolService.hasProtocol()) return;
+                    const protocol = ProtocolService.getProtocol();
+                    tableWalls.forEach(w => protocol.removeWall(w.wall_id));
                   }}>Clear All</button>
                 </div>
                 {tableWalls.map(w => (
                   <div key={w.wall_id} className={styles.wallRow}>
                     <span className={styles.wallLabel}>{w.wall_type}{w.is_door ? ` · ${w.door_state}` : ''}</span>
+                    <select
+                      aria-label={`Blocking side for wall ${w.wall_id}`}
+                      title="Left and right follow the first point toward the second"
+                      value={w.direction ?? 'both'}
+                      onChange={event => {
+                        if (!ProtocolService.hasProtocol()) return;
+                        ProtocolService.getProtocol().updateWall(w.wall_id, {
+                          direction: event.target.value as WallData['direction'],
+                        });
+                      }}
+                    >
+                      {Object.entries(WALL_DIRECTION_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+                    </select>
                     {w.is_door && (
                       <button className={styles.toolButton} onClick={() => ProtocolService.hasProtocol() && ProtocolService.getProtocol().toggleDoor(w.wall_id)}>
                         {w.door_state === 'open' ? 'Close' : 'Open'}
@@ -361,7 +374,6 @@ export function ToolsPanel({ userInfo: _userInfo }: ToolsPanelProps) {
                       aria-label={`Delete wall ${w.wall_id}`}
                       title="Delete wall"
                       onClick={() => {
-                        removeWall(w.wall_id);
                         if (ProtocolService.hasProtocol()) ProtocolService.getProtocol().removeWall(w.wall_id);
                       }}
                     >

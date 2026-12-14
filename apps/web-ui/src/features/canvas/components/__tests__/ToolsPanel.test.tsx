@@ -353,20 +353,29 @@ describe('ToolsPanel — wall list', () => {
     expect(screen.getByText('Clear All')).toBeInTheDocument();
   });
 
-  it('Clear All calls clearWalls', () => {
-    const clearWalls = vi.fn();
-    dmStore({ walls: [wall as never], activeTableId: 't1', clearWalls });
+  it('Clear All requests tracked removal for the active table only', () => {
+    const removeWall = vi.fn();
+    vi.mocked(ProtocolService.hasProtocol).mockReturnValue(true);
+    vi.mocked(ProtocolService.getProtocol).mockReturnValue({ removeWall, isPingEnabled: () => false } as never);
+    dmStore({ walls: [wall as never, { ...wall, wall_id: 'elsewhere', table_id: 't2' } as never], activeTableId: 't1' });
     render(<ToolsPanel userInfo={makeUser('dm')} />);
     fireEvent.click(screen.getByText('Clear All'));
-    expect(clearWalls).toHaveBeenCalled();
+    expect(removeWall).toHaveBeenCalledExactlyOnceWith('w1');
+    expect(baseStoreState.clearWalls).not.toHaveBeenCalled();
   });
 
-  it('remove button calls removeWall with wall_id', () => {
+  it('remove and blocking side changes go through the tracked wall commands', () => {
     const removeWall = vi.fn();
-    dmStore({ walls: [wall as never], activeTableId: 't1', removeWall });
+    const updateWall = vi.fn();
+    vi.mocked(ProtocolService.hasProtocol).mockReturnValue(true);
+    vi.mocked(ProtocolService.getProtocol).mockReturnValue({ removeWall, updateWall, isPingEnabled: () => false } as never);
+    dmStore({ walls: [wall as never], activeTableId: 't1' });
     render(<ToolsPanel userInfo={makeUser('dm')} />);
+    fireEvent.change(screen.getByRole('combobox', { name: 'Blocking side for wall w1' }), { target: { value: 'right' } });
+    expect(updateWall).toHaveBeenCalledWith('w1', { direction: 'right' });
     fireEvent.click(screen.getByRole('button', { name: 'Delete wall w1' }));
     expect(removeWall).toHaveBeenCalledWith('w1');
+    expect(baseStoreState.removeWall).not.toHaveBeenCalled();
   });
 
   it('renders a readable door separator and accessible delete action', () => {

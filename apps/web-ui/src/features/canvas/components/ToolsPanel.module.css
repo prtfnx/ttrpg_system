@@ -593,6 +593,12 @@
   color: var(--text-secondary);
 }
 
+.wallRow select {
+  flex-shrink: 0;
+  max-width: 7rem;
+  font: inherit;
+}
+
 .wallDangerBtn {
   color: var(--color-danger);
 }

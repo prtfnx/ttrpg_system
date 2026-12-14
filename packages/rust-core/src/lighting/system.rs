@@ -41,7 +41,9 @@ fn fill_shadow_triangle_vertices(
     let radius_squared = radius * radius;
     let mut accepted = 0;
     let mut append_segment = |segment: &Segment| {
-        if distance_squared_to_segment(light, segment) > radius_squared {
+        if !segment.blocks_from(light)
+            || distance_squared_to_segment(light, segment) > radius_squared
+        {
             return;
         }
         if let Some(quad) = shadow_quad(segment, light, shadow_length) {
@@ -1100,6 +1102,38 @@ mod tests {
             1
         );
         assert_eq!(vertices.len(), 12);
+    }
+
+    #[test]
+    fn one_way_wall_casts_shadow_from_its_blocking_side() {
+        use crate::types::WallDirection;
+
+        let wall = Segment::with_direction(
+            Vec2::new(-50.0, 0.0),
+            Vec2::new(50.0, 0.0),
+            WallDirection::Left,
+        );
+        let mut vertices = Vec::new();
+        let blocked = fill_shadow_triangle_vertices(
+            &[wall],
+            None,
+            Vec2::new(0.0, -25.0),
+            100.0,
+            101.0,
+            &mut vertices,
+        );
+        assert_eq!(blocked, 1);
+        assert!(!vertices.is_empty());
+        let passes = fill_shadow_triangle_vertices(
+            &[wall],
+            None,
+            Vec2::new(0.0, 25.0),
+            100.0,
+            101.0,
+            &mut vertices,
+        );
+        assert_eq!(passes, 0);
+        assert!(vertices.is_empty());
     }
 
     #[test]

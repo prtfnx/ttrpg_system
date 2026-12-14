@@ -1,6 +1,7 @@
 //! Shared, renderer-owned geometry for sight and light occlusion.
 
 use crate::math::Vec2;
+use crate::types::WallDirection;
 use std::collections::{HashMap, HashSet};
 
 const DEFAULT_CELL_SIZE: f32 = 128.0;
@@ -9,11 +10,34 @@ const DEFAULT_CELL_SIZE: f32 = 128.0;
 pub struct Segment {
     pub start: Vec2,
     pub end: Vec2,
+    direction: WallDirection,
 }
 
 impl Segment {
     pub fn new(start: Vec2, end: Vec2) -> Self {
-        Self { start, end }
+        Self::with_direction(start, end, WallDirection::Both)
+    }
+
+    pub fn with_direction(start: Vec2, end: Vec2, direction: WallDirection) -> Self {
+        Self {
+            start,
+            end,
+            direction,
+        }
+    }
+
+    pub(crate) fn from_flat(data: &[f32]) -> impl Iterator<Item = Self> + '_ {
+        data.chunks_exact(4).map(|values| {
+            Self::new(
+                Vec2::new(values[0], values[1]),
+                Vec2::new(values[2], values[3]),
+            )
+        })
+    }
+
+    #[cfg(any(test, target_arch = "wasm32"))]
+    pub(crate) fn blocks_from(self, origin: Vec2) -> bool {
+        self.direction.blocks(self.start, self.end, origin, None)
     }
 }
 
@@ -165,17 +189,19 @@ impl Default for SegmentIndex {
 
 impl SegmentIndex {
     pub fn from_flat(data: &[f32]) -> Self {
+        Self::from_segments(Segment::from_flat(data))
+    }
+
+    pub(crate) fn from_segments(segments: impl IntoIterator<Item = Segment>) -> Self {
+        let segments = segments.into_iter();
+        let count = segments.size_hint().0;
         let mut index = Self {
-            segments: Vec::with_capacity(data.len() / 4),
-            endpoints: Vec::with_capacity(data.len() / 2),
+            segments: Vec::with_capacity(count),
+            endpoints: Vec::with_capacity(count * 2),
             grid: UniformGrid::new(DEFAULT_CELL_SIZE),
         };
-        let mut endpoint_keys = HashSet::with_capacity(data.len() / 2);
-        for values in data.chunks_exact(4) {
-            let segment = Segment::new(
-                Vec2::new(values[0], values[1]),
-                Vec2::new(values[2], values[3]),
-            );
+        let mut endpoint_keys = HashSet::with_capacity(count * 2);
+        for segment in segments {
             for endpoint in [segment.start, segment.end] {
                 let x = if endpoint.x == 0.0 {
                     0
@@ -253,6 +279,9 @@ impl SegmentIndex {
             let mut closest = None;
             let mut closest_distance = max_distance;
             let mut visit = |segment: Segment| {
+                if !segment.blocks_from(origin) {
+                    return;
+                }
                 if let Some(point) = segment_intersection(origin, ray_end, segment) {
                     let distance = (point - origin).length();
                     if distance < closest_distance {
@@ -296,9 +325,9 @@ pub(crate) struct OcclusionScene {
 
 #[cfg_attr(not(any(test, target_arch = "wasm32")), allow(dead_code))]
 impl OcclusionScene {
-    pub(crate) fn replace(&mut self, sight: &[f32], light: &[f32]) {
-        let next_sight = SegmentIndex::from_flat(sight);
-        let next_light = SegmentIndex::from_flat(light);
+    pub(crate) fn replace(&mut self, sight: Vec<Segment>, light: Vec<Segment>) {
+        let next_sight = SegmentIndex::from_segments(sight);
+        let next_light = SegmentIndex::from_segments(light);
         self.sight = next_sight;
         self.light = next_light;
         self.revision = self.revision.wrapping_add(1);
@@ -504,15 +533,41 @@ mod tests {
     #[test]
     fn replacement_is_atomic_and_revision_wrap_is_safe() {
         let mut scene = OcclusionScene::default();
-        scene.replace(&[0.0, 0.0, 1.0, 0.0], &[0.0, 0.0, 0.0, 1.0]);
+        scene.replace(
+            vec![Segment::new(Vec2::new(0.0, 0.0), Vec2::new(1.0, 0.0))],
+            vec![Segment::new(Vec2::new(0.0, 0.0), Vec2::new(0.0, 1.0))],
+        );
         assert_eq!(scene.revision(), 1);
         assert_eq!(scene.sight.segments().len(), 1);
         assert_eq!(scene.light.segments().len(), 1);
         scene.revision = u32::MAX;
-        scene.replace(&[], &[]);
+        scene.replace(vec![], vec![]);
         assert_eq!(scene.revision(), 0);
         assert!(scene.sight.segments().is_empty());
         assert!(scene.light.segments().is_empty());
+    }
+
+    #[test]
+    fn visibility_clips_rays_only_from_the_blocking_wall_side() {
+        let wall = Segment::with_direction(
+            Vec2::new(0.0, 50.0),
+            Vec2::new(100.0, 50.0),
+            WallDirection::Left,
+        );
+        let index = SegmentIndex::from_segments([wall]);
+        let mut workspace = VisibilityWorkspace::default();
+        let from_left = index.compute_visibility(Vec2::new(50.0, 25.0), 65.0, &mut workspace);
+        let from_right = index.compute_visibility(Vec2::new(50.0, 75.0), 65.0, &mut workspace);
+        let axial_ray_y = |points: &[(f32, Vec2)], angle: f32| {
+            points
+                .iter()
+                .find(|(actual, _)| (actual - angle).abs() < 1e-6)
+                .unwrap()
+                .1
+                .y
+        };
+        assert!((axial_ray_y(&from_left, std::f32::consts::FRAC_PI_2) - 50.0).abs() < 0.001);
+        assert!((axial_ray_y(&from_right, 3.0 * std::f32::consts::FRAC_PI_2) - 10.0).abs() < 0.001);
     }
 
     #[test]

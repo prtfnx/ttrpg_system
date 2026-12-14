@@ -1,3 +1,5 @@
+use crate::math::Vec2;
+use crate::occlusion::Segment;
 use crate::types::{DoorState, Wall, WallDirection, WallType};
 use std::collections::HashMap;
 
@@ -106,34 +108,27 @@ impl WallManager {
     // Pipeline queries
     // ------------------------------------------------------------------
 
-    /// Returns all wall segments that block light as flat (x1,y1,x2,y2) f32 pairs.
-    /// Open doors are excluded automatically.
-    pub fn get_light_blocking_segments(&self) -> Vec<f32> {
-        let mut out = Vec::with_capacity(self.walls.len() * 4);
-        for wall in self.walls.values() {
-            if wall.blocks_light && !self.door_is_open(wall) {
-                out.push(wall.x1);
-                out.push(wall.y1);
-                out.push(wall.x2);
-                out.push(wall.y2);
-            }
-        }
-        out
+    /// Open doors are excluded and blocking direction is preserved.
+    pub fn get_light_blocking_segments(&self) -> Vec<Segment> {
+        self.blocking_segments(|wall| wall.blocks_light)
     }
 
-    /// Returns all wall segments that block sight as flat (x1,y1,x2,y2) f32 pairs.
-    /// Open doors are excluded automatically.
-    pub fn get_sight_blocking_segments(&self) -> Vec<f32> {
-        let mut out = Vec::with_capacity(self.walls.len() * 4);
-        for wall in self.walls.values() {
-            if wall.blocks_sight && !self.door_is_open(wall) {
-                out.push(wall.x1);
-                out.push(wall.y1);
-                out.push(wall.x2);
-                out.push(wall.y2);
-            }
-        }
-        out
+    pub fn get_sight_blocking_segments(&self) -> Vec<Segment> {
+        self.blocking_segments(|wall| wall.blocks_sight)
+    }
+
+    fn blocking_segments(&self, blocks: impl Fn(&Wall) -> bool) -> Vec<Segment> {
+        self.walls
+            .values()
+            .filter(|wall| blocks(wall) && !self.door_is_open(wall))
+            .map(|wall| {
+                Segment::with_direction(
+                    Vec2::new(wall.x1, wall.y1),
+                    Vec2::new(wall.x2, wall.y2),
+                    wall.direction,
+                )
+            })
+            .collect()
     }
 
     // ------------------------------------------------------------------
@@ -359,7 +354,10 @@ mod tests {
         let mut wm = WallManager::new();
         wm.add_wall(make_wall("w1", 0.0, 0.0, 50.0, 0.0));
         let segs = wm.get_light_blocking_segments();
-        assert_eq!(segs, vec![0.0, 0.0, 50.0, 0.0]);
+        assert_eq!(
+            segs,
+            vec![Segment::new(Vec2::new(0.0, 0.0), Vec2::new(50.0, 0.0))]
+        );
     }
 
     #[test]
@@ -375,7 +373,7 @@ mod tests {
         let mut wm = WallManager::new();
         wm.add_wall(make_door("d1", DoorState::Closed));
         let segs = wm.get_light_blocking_segments();
-        assert_eq!(segs.len(), 4);
+        assert_eq!(segs.len(), 1);
     }
 
     #[test]
@@ -383,7 +381,7 @@ mod tests {
         let mut wm = WallManager::new();
         wm.add_wall(make_door("d1", DoorState::Locked));
         let segs = wm.get_light_blocking_segments();
-        assert_eq!(segs.len(), 4);
+        assert_eq!(segs.len(), 1);
     }
 
     #[test]
@@ -407,9 +405,12 @@ mod tests {
 
         assert_eq!(
             wm.get_light_blocking_segments(),
-            vec![0.0, 10.0, 50.0, 10.0]
+            vec![Segment::new(Vec2::new(0.0, 10.0), Vec2::new(50.0, 10.0))]
         );
-        assert_eq!(wm.get_sight_blocking_segments(), vec![0.0, 0.0, 50.0, 0.0]);
+        assert_eq!(
+            wm.get_sight_blocking_segments(),
+            vec![Segment::new(Vec2::new(0.0, 0.0), Vec2::new(50.0, 0.0))]
+        );
     }
 
     #[test]
@@ -471,12 +472,15 @@ mod tests {
     }
 
     #[test]
-    fn light_blocking_segments_format_is_flat_quads() {
+    fn wall_direction_updates_feed_both_occlusion_indexes() {
         let mut wm = WallManager::new();
-        wm.add_wall(make_wall("w1", 1.0, 2.0, 3.0, 4.0));
-        wm.add_wall(make_wall("w2", 5.0, 6.0, 7.0, 8.0));
-        let segs = wm.get_light_blocking_segments();
-        assert_eq!(segs.len(), 8); // 2 walls × 4 floats each
+        wm.add_wall(make_wall("w1", 0.0, 0.0, 10.0, 0.0));
+        assert!(wm.update_from_json("w1", r#"{"direction":"left"}"#));
+        let a = Vec2::new(0.0, 0.0);
+        let b = Vec2::new(10.0, 0.0);
+        let expected = vec![Segment::with_direction(a, b, WallDirection::Left)];
+        assert_eq!(wm.get_light_blocking_segments(), expected);
+        assert_eq!(wm.get_sight_blocking_segments(), expected);
     }
 
     #[test]

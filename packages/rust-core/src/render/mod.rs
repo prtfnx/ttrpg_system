@@ -16,7 +16,7 @@ use crate::input::InputHandler;
 use crate::layer_manager::LayerManager;
 use crate::lighting::LightingSystem;
 use crate::math::*;
-use crate::occlusion::{OcclusionScene, VisibilityWorkspace};
+use crate::occlusion::{OcclusionScene, Segment, VisibilityWorkspace};
 use crate::paint::PaintObjectRenderer;
 use crate::render_diagnostics::RenderFrameCounters;
 use crate::table_manager::TableManager;
@@ -258,9 +258,13 @@ impl RenderEngine {
             return;
         }
 
-        let sight = self.collect_vision_obstacle_segments();
-        let light = self.collect_lighting_obstacle_segments();
-        self.occlusion_scene.replace(&sight, &light);
+        let mut obstacles = Vec::new();
+        self.collect_obstacle_sprite_segments(&mut obstacles);
+        let mut sight = self.wall_manager.get_sight_blocking_segments();
+        let mut light = self.wall_manager.get_light_blocking_segments();
+        sight.extend(Segment::from_flat(&obstacles));
+        light.extend(Segment::from_flat(&obstacles));
+        self.occlusion_scene.replace(sight, light);
         self.occlusion_dirty = false;
         self.diagnostics
             .record_occlusion_rebuild(self.occlusion_scene.revision());
@@ -298,18 +302,6 @@ impl RenderEngine {
         serde_wasm_bindgen::to_value(&snapshot).map_err(|error| {
             JsValue::from_str(&format!("Failed to serialize diagnostics: {error}"))
         })
-    }
-
-    pub(crate) fn collect_lighting_obstacle_segments(&self) -> Vec<f32> {
-        let mut obstacles = self.wall_manager.get_light_blocking_segments();
-        self.collect_obstacle_sprite_segments(&mut obstacles);
-        obstacles
-    }
-
-    pub(crate) fn collect_vision_obstacle_segments(&self) -> Vec<f32> {
-        let mut obstacles = self.wall_manager.get_sight_blocking_segments();
-        self.collect_obstacle_sprite_segments(&mut obstacles);
-        obstacles
     }
 
     fn collect_obstacle_sprite_segments(&self, obstacles: &mut Vec<f32>) {

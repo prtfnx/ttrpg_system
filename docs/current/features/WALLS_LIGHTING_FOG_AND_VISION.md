@@ -5,7 +5,7 @@ vision, or layer visibility.
 
 Status: current.
 
-Last source audit: 2026-11-18 (read-only obstacle geometry and vision recovery)
+Last source audit: 2026-12-14 (directional walls and table-scoped placement)
 
 ## Source owners
 
@@ -37,8 +37,22 @@ Last source audit: 2026-11-18 (read-only obstacle geometry and vision recovery)
 
 ## What the feature does
 
-Walls are persistent table geometry. They can block movement, light, sight, or
-sound. A wall can also be a door with `closed`, `open`, or `locked` state.
+Walls are persistent table geometry with independent movement, light, and
+sight flags. A wall can also be a door with `closed`, `open`, or `locked`
+state. The sound flag is stored as metadata.
+
+DMs can choose **Blocking side** when placing a wall or editing it in the
+wall list. **Both sides** is the default. **From left** and **From right**
+follow the wall from its first point to its second. For example, on a wall
+drawn from left to right, **From left** blocks an origin above the wall.
+The canvas chevron points toward the blocking side. Each enabled flag uses
+the chosen side. Open doors let movement, sight, and light pass from either
+side.
+
+Picking a wall type applies its blocking presets. The DM can then override
+individual flags. Switching tables cancels an unfinished wall and discards
+the placement dialog. Wall list deletions use the normal tracked commands,
+so rejected deletions restore the previewed wall.
 
 Fog rectangles are DM-authored hide/reveal masks for a table. Dynamic vision
 adds per-token line-of-sight polygons and intersects them with per-light
@@ -174,9 +188,11 @@ For each enabled light on the active table, `LightingSystem`:
 6. restores WebGL color, blend, scissor, attribute, and stencil state before
    processing the next light.
 
-Segments are undirected: endpoint order and the side on which a light is
-placed do not change whether a wall casts a shadow. Each light has an
-independent stencil mask. Point-light colors accumulate additively.
+Two-sided segments cast a shadow from either side. Directional walls cast
+a shadow when the light is on the configured blocking side. The sight index
+applies the same rule to each token origin, and the light index applies it
+to each illuminated footprint. Each point light uses its own stencil mask
+and colors accumulate additively.
 
 `vision.service.ts` watches the game store. When dynamic lighting is enabled,
 it:
@@ -314,9 +330,12 @@ vision, or wall changes.
   while vision remains active. The history is browser-session state, is cleared
   when the mode or service stops, and is not persisted to the server or restored
   after reload.
-- Movement, lighting, and vision treat blocking wall segments as two-sided.
-  Saved `direction` values remain part of the legacy data contract. The editor
-  places two-sided walls and displays the effective wall behavior.
+- Saved `direction` values apply to existing walls. Reversing the endpoints
+  reverses the physical blocking side for `left` and `right`. Movement uses
+  the same crossing rule when a path is split at the segment. It can leave
+  an on-wall waypoint toward the blocking side, and collinear contact is
+  blocked. Sight and light treat an origin on the segment as blocking.
+  Obstacle sprite boundaries continue to block from both sides.
 - Remote light metadata updates reconcile color, intensity, radius, and enabled
   state onto the existing WASM light. Enabled state uses an idempotent setter,
   so replayed updates cannot invert the light.

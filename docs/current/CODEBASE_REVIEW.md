@@ -309,11 +309,9 @@ review follow-up reloads an active table after a combat resync receipt and
 validates the same integer endpoint that authenticated movement stores.
 Full cover rejects execution before resources are spent. A shared 8,192-cell
 terrain limit keeps authoritative maps usable by the browser planner.
-Wall tools expose the implemented two-sided behavior.
 
 The WASM planner and full server validator compare collision-free routes
 using the same crossed-cell and diagonal cost rules used for route validation.
-One-way wall mechanics remain a future design phase.
 
 ## Atomic movement undo, 10 December 2026
 
@@ -333,3 +331,13 @@ and explicitly saves the reviewed version. The save updates the sheet and
 same-session linked tokens and consumes the offer in the existing durable
 character transaction. Regression coverage includes zero HP, privacy, stale
 reviews, replay after restart and lost commit responses.
+
+## Directional walls, 14 December 2026
+
+Wall direction is applied by authoritative movement and combat targeting,
+the WASM planner, and both renderer visibility and stencil shadows. DM
+placement and editing use the ordered endpoints and show the blocking side
+on the canvas. Type presets set the flags on placement, and a table change
+discards a draft. The wall list uses tracked deletions so a rejected command
+can restore the preview. Shared Python/Rust geometry cases cover both
+directions and movement split at contact.

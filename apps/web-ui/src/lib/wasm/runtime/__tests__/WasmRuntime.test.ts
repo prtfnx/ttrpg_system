@@ -629,6 +629,8 @@ describe('WasmRuntime', () => {
     callback({ type: 'wallMoved', data: { wallId: 'w1', x1: 1, y1: 2, x2: 3, y2: 4 } });
     callback({ type: 'toolModeChanged', data: { mode: 'move' } });
     callback({ type: 'cursorHint', data: { cursor: 'pointer' } });
+    callback({ type: 'wallDrawn', data: { x1: 1, y1: 2, x2: 3, y2: 4 } });
+    runtime.store.setSnapshot({ hydratedTableId: 'table-1', frameTableId: 'table-1' });
     callback({ type: 'wallDrawn', data: { x1: 5, y1: 6, x2: 7, y2: 8 } });
     callback({ type: 'polygonCreated', data: { vertices: [{ x: 1, y: 2 }] } });
     callback({ type: 'tokenDoubleClick', data: { spriteId: 's1' } });
@@ -645,7 +647,7 @@ describe('WasmRuntime', () => {
       ['wasm-wall-moved', { wallId: 'w1', x1: 1, y1: 2, x2: 3, y2: 4 }],
       ['wasm-tool-mode-changed', { mode: 'move' }],
       ['wasm-cursor-hint', { cursor: 'pointer' }],
-      ['wallDrawn', { x1: 5, y1: 6, x2: 7, y2: 8 }],
+      ['wallDrawn', { tableId: 'table-1', x1: 5, y1: 6, x2: 7, y2: 8 }],
       ['polygonCreated', { vertices: [{ x: 1, y: 2 }] }],
       ['tokenDoubleClick', { spriteId: 's1' }],
       ['measurementComplete', { distance: 10, gameUnits: 5, gridUnits: 5 }],

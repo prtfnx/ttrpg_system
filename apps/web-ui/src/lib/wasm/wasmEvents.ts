@@ -83,7 +83,7 @@ export type WasmEventMap = {
   'wasm-wall-moved': { wallId: string; x1: number; y1: number; x2: number; y2: number };
   'wasm-tool-mode-changed': Record<string, unknown>;
   'wasm-cursor-hint': Record<string, unknown>;
-  'wallDrawn': Record<string, unknown>;
+  'wallDrawn': { tableId: string; x1: number; y1: number; x2: number; y2: number };
   'polygonCreated': Record<string, unknown>;
   'tokenDoubleClick': Record<string, unknown>;
   'measurementComplete': Record<string, unknown>;

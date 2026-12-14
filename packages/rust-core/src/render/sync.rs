@@ -44,6 +44,7 @@ impl RenderEngine {
                 .is_some_and(|old_id| old_id != &table_id);
 
             if is_switching_tables {
+                self.input.cancel_wall_draw();
                 if let Some(old_id) = old_table_id {
                     web_sys::console::log_1(
                         &format!(

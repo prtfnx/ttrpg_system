@@ -5,6 +5,7 @@ import math
 from collections.abc import Collection
 from typing import TYPE_CHECKING, Optional
 
+from .entities import wall_direction_blocks
 from .obstacle_geometry import obstacle_boundary
 
 if TYPE_CHECKING:
@@ -212,6 +213,10 @@ class PathfindingSystem:
             if not wall.blocks_movement:
                 continue
             if wall.is_door and wall.door_state == 'open':
+                continue
+            if not wall_direction_blocks(
+                getattr(wall, 'direction', 'both'), (wall.x1, wall.y1), (wall.x2, wall.y2), start, end,
+            ):
                 continue
             if PathfindingSystem.line_segments_intersect(
                 start[0], start[1], end[0], end[1],

@@ -1,6 +1,7 @@
 from unittest.mock import MagicMock, patch
 
 import pytest
+from core_table.entities import Wall
 from core_table.pathfinding import PathfindingSystem
 from core_table.session_rules import SessionRules
 from service.movement_validator import Combatant, MovementValidator
@@ -37,6 +38,19 @@ def make_table(width=1000, height=1000, grid_cell_px=50.0, walls=None, entities=
     t.difficult_terrain_cells = set()
     t.find_entity_by_sprite_id.return_value = None
     return t
+
+
+@pytest.mark.parametrize('method', ['validate', 'validate_lightweight'])
+def test_directional_wall_does_not_depend_on_route_waypoint_splitting(method):
+    wall = Wall('table', 0, 50, 100, 50, direction='left', is_door=True)
+    table = make_table(width=100, height=100, walls={wall.wall_id: wall})
+    validator = MovementValidator(make_rules(movement_mode='free', walls_block_movement=True))
+    move = getattr(validator, method)
+    left, contact, right = (50, 25), (50, 50), (50, 75)
+    assert not move('sprite', left, right, table, client_path=[left, contact, right]).valid
+    assert move('sprite', right, left, table, client_path=[right, contact, left]).valid
+    wall.door_state = 'open'
+    assert move('sprite', left, right, table, client_path=[left, contact, right]).valid
 
 
 def test_full_validation_finds_a_cheaper_terrain_route_and_prices_supplied_paths_as_given():

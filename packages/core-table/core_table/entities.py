@@ -1,6 +1,7 @@
 # This file contains the definitions of various entities in the game, including spells and walls.
 from __future__ import annotations
 
+import math
 import uuid
 from typing import Optional
 
@@ -27,6 +28,28 @@ WALL_TYPE_DEFAULTS: dict[str, dict] = {
     'ethereal':  {'blocks_movement': False, 'blocks_light': True,  'blocks_sight': True,  'blocks_sound': False},
     'window':    {'blocks_movement': True,  'blocks_light': False, 'blocks_sight': False, 'blocks_sound': False},
 }
+
+
+def wall_direction_blocks(
+    direction: str, a: tuple[float, float], b: tuple[float, float],
+    origin: tuple[float, float], destination: tuple[float, float] | None = None,
+) -> bool:
+    """Filter a wall contact by side. Canvas y increases downwards."""
+    if direction not in ('left', 'right'):
+        return True
+    dx, dy = b[0] - a[0], b[1] - a[1]
+    tolerance = 1e-6 * math.hypot(dx, dy)
+    sign = -1 if direction == 'left' else 1
+
+    def side(point: tuple[float, float]) -> float:
+        return sign * (dx * (point[1] - a[1]) - dy * (point[0] - a[0]))
+
+    # The on-wall origin of a movement step can continue into the blocking
+    # side. A route split at contact therefore obeys the same crossing rule.
+    start = side(origin)
+    if destination is not None and abs(start) <= tolerance:
+        return side(destination) <= tolerance
+    return start >= -tolerance
 
 
 class Wall:

@@ -1,4 +1,8 @@
+import json
+from pathlib import Path
+
 import pytest
+from core_table.entities import Wall, wall_direction_blocks
 from core_table.pathfinding import PathfindingSystem
 
 
@@ -58,6 +62,16 @@ class FakeWall:
 def test_wall_blocks_path():
     wall = FakeWall(50, 0, 50, 100)
     assert PathfindingSystem.is_path_blocked_by_walls((0, 50), (100, 50), [wall])
+
+
+@pytest.mark.parametrize('case', json.loads(
+    (Path(__file__).parent / 'fixtures/wall_direction_cases.json').read_text(encoding='utf-8'),
+))
+def test_directional_wall_geometry(case):
+    start, end, a, b = (tuple(case[key]) for key in ('from', 'to', 'a', 'b'))
+    wall = Wall('table', *a, *b, direction=case['direction'])
+    assert PathfindingSystem.is_path_blocked_by_walls(start, end, [wall]) is case['movement']
+    assert wall_direction_blocks(wall.direction, a, b, start) is case['sight']
 
 
 def test_open_door_does_not_block():

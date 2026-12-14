@@ -376,6 +376,24 @@ class TestCombatCommand:
         assert state is not None
         assert next(actor for actor in state.combatants if actor.entity_id == 'enemy').hp == 14
 
+    async def test_attack_sight_uses_the_wall_side_and_preserves_resources_on_rejection(self, action_scene):
+        s = action_scene
+        wall = SimpleNamespace(blocks_sight=True, is_door=False, direction='right',
+                               x1=120, y1=0, x2=120, y2=200)
+        s.table.walls['wall'] = wall
+        command = s.commands['attack']
+        denied = await s.proto.handle_combat_command(Message(MessageType.COMBAT_COMMAND, {
+            'sequence_id': 40, 'commands': [command],
+        }), 'c1')
+        assert denied.type == MessageType.ACTION_REJECTED
+        assert 'line of sight' in denied.data['reason']
+
+        wall.y1, wall.y2 = wall.y2, wall.y1
+        allowed = await s.proto.handle_combat_command(Message(MessageType.COMBAT_COMMAND, {
+            'sequence_id': 41, 'commands': [command],
+        }), 'c1')
+        assert allowed.type == MessageType.ACTION_RESULT, allowed.data.get('reason')
+
     @pytest.mark.parametrize('kind', ['attack', 'cast_spell'])
     @pytest.mark.parametrize('enforce_cover', [True, False])
     async def test_cover_setting_applies_to_attack_rolls_and_dm_preview(self, action_scene, kind, enforce_cover):

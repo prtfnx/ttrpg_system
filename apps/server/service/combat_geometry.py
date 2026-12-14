@@ -4,6 +4,7 @@ from __future__ import annotations
 import math
 from typing import TYPE_CHECKING
 
+from core_table.entities import wall_direction_blocks
 from core_table.pathfinding import PathfindingSystem
 
 if TYPE_CHECKING:
@@ -43,7 +44,9 @@ def has_clear_sight(
     for wall in table.walls.values():
         if not wall.blocks_sight or wall.is_door and wall.door_state == 'open':
             continue
-        if PathfindingSystem.line_segments_intersect(*start, *end, wall.x1, wall.y1, wall.x2, wall.y2):
+        a, b = (wall.x1, wall.y1), (wall.x2, wall.y2)
+        if (wall_direction_blocks(getattr(wall, 'direction', 'both'), a, b, start)
+                and PathfindingSystem.line_segments_intersect(*start, *end, *a, *b)):
             return False
     obstacles = [entity for entity in table.entities.values() if entity.layer == 'obstacles']
     return not PathfindingSystem.is_path_blocked_by_obstacles(start, end, obstacles, source_sprite_id)

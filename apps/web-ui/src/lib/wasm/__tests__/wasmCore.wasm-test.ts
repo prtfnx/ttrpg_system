@@ -84,6 +84,14 @@ describe('WASM module (real browser)', () => {
         is_door: false, door_open: false }]));
       expect(planner.start_ghost('hero', 25, 25, 160, 20, 50)).toBe(Infinity);
       expect(planner.get_ghost('hero')).toBeNull();
+
+      planner.set_walls(JSON.stringify([{ x1: 75, y1: 0, x2: 75, y2: 200,
+        is_door: true, door_open: false, direction: 'right' }]));
+      expect(planner.start_ghost('hero', 25, 25, 160, 20, 50)).toBe(Infinity);
+      expect(planner.start_ghost('hero', 175, 25, 25, 25, 50)).toBeCloseTo(30);
+      planner.set_walls(JSON.stringify([{ x1: 75, y1: 0, x2: 75, y2: 200,
+        is_door: true, door_open: true, direction: 'right' }]));
+      expect(planner.start_ghost('hero', 25, 25, 160, 20, 50)).toBeCloseTo(30);
     } finally { planner.free(); }
   });
 
@@ -1095,6 +1103,19 @@ describe('WASM module (real browser)', () => {
       const litFromRight = brightness(readPixel(canvas, 120, 100));
       const shadowFromRight = brightness(readPixel(canvas, 70, 100));
       expect(litFromRight).toBeGreaterThan(shadowFromRight + 20);
+
+      expect(engine.update_wall('wall-shadow', JSON.stringify({ direction: 'right' }))).toBe(true);
+      engine.render();
+      expect(brightness(readPixel(canvas, 70, 100))).toBeGreaterThan(shadowFromRight + 20);
+      const sources = new Float32Array([60, 100, 90, 140, 100, 90]);
+      const [blocked, allowed] = engine.compute_sight_visibility_polygons(sources);
+      const onAxis = (point: { x: number; y: number }) => Math.abs(point.y - 100) < 0.001;
+      expect(Math.max(...blocked.filter(onAxis).map((point: { x: number }) => point.x))).toBeCloseTo(100);
+      expect(allowed.filter(onAxis).some((point: { x: number }) => point.x < 70)).toBe(true);
+      expect(engine.compute_light_visibility_polygons(sources)).toEqual([blocked, allowed]);
+      engine.update_light_position('light-shadow', 60, 100);
+      engine.render();
+      expect(readPixel(canvas, 130, 100)).toEqual(shadowPixelBeforeIndexing);
     } finally {
       engine.free();
     }

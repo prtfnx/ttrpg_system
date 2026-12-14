@@ -679,13 +679,36 @@ pub enum DoorState {
     Locked,
 }
 
-#[derive(Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum WallDirection {
     #[default]
     Both,
     Left,
     Right,
+}
+
+impl WallDirection {
+    /// Matches the server's wall contact policy in canvas (y-down) coordinates.
+    pub(crate) fn blocks(self, a: Vec2, b: Vec2, from: Vec2, to: Option<Vec2>) -> bool {
+        let sign = match self {
+            Self::Both => return true,
+            Self::Left => -1.0,
+            Self::Right => 1.0,
+        };
+        let dx = f64::from(b.x) - f64::from(a.x);
+        let dy = f64::from(b.y) - f64::from(a.y);
+        let tolerance = 1e-6 * dx.hypot(dy);
+        let side = |point: Vec2| {
+            sign * (dx * (f64::from(point.y) - f64::from(a.y))
+                - dy * (f64::from(point.x) - f64::from(a.x)))
+        };
+        let start = side(from);
+        if let Some(to) = to.filter(|_| start.abs() <= tolerance) {
+            return side(to) <= tolerance;
+        }
+        start >= -tolerance
+    }
 }
 
 /// A wall segment in world-space coordinates.

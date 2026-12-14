@@ -1,4 +1,5 @@
 use crate::math::Vec2;
+use crate::types::WallDirection;
 use serde::{Deserialize, Serialize};
 use std::cmp::Ordering;
 use std::collections::{BinaryHeap, HashMap, HashSet};
@@ -189,6 +190,19 @@ pub struct CollisionSegment {
     pub y2: f32,
     pub is_door: bool,
     pub door_open: bool,
+    #[serde(default)]
+    pub direction: WallDirection,
+}
+
+impl CollisionSegment {
+    fn blocks_path(&self, from: Vec2, to: Vec2) -> bool {
+        if self.is_door && self.door_open {
+            return false;
+        }
+        let a = Vec2::new(self.x1, self.y1);
+        let b = Vec2::new(self.x2, self.y2);
+        self.direction.blocks(a, b, from, Some(to)) && seg_intersect(from, to, a, b).is_some()
+    }
 }
 
 /// An obstacle from the obstacles layer — rectangle, circle, or polygon
@@ -286,7 +300,7 @@ impl CollisionSystem {
         }
     }
 
-    /// Load walls from JSON array: [{x1,y1,x2,y2,is_door,door_open}, ...]
+    /// Load walls from JSON array: [{x1,y1,x2,y2,is_door,door_open,direction?}, ...]
     pub fn set_walls(&mut self, json: &str) {
         if let Ok(segs) = serde_json::from_str::<Vec<CollisionSegment>>(json) {
             self.segments = segs;
@@ -321,11 +335,7 @@ impl CollisionSystem {
         let b = Vec2::new(x2, y2);
         if let Some(hash) = &self.spatial_hash {
             for &idx in &hash.query_walls(x1, y1, x2, y2) {
-                let s = &self.segments[idx];
-                if s.is_door && s.door_open {
-                    continue;
-                }
-                if seg_intersect(a, b, Vec2::new(s.x1, s.y1), Vec2::new(s.x2, s.y2)).is_some() {
+                if self.segments[idx].blocks_path(a, b) {
                     return true;
                 }
             }
@@ -336,10 +346,7 @@ impl CollisionSystem {
             }
         } else {
             for s in &self.segments {
-                if s.is_door && s.door_open {
-                    continue;
-                }
-                if seg_intersect(a, b, Vec2::new(s.x1, s.y1), Vec2::new(s.x2, s.y2)).is_some() {
+                if s.blocks_path(a, b) {
                     return true;
                 }
             }
@@ -773,6 +780,56 @@ mod tests {
     }
 
     #[test]
+    fn directional_wall_contacts_match_the_server_fixtures() {
+        #[derive(Debug, Deserialize)]
+        struct Case {
+            direction: WallDirection,
+            a: [f32; 2],
+            b: [f32; 2],
+            from: [f32; 2],
+            to: [f32; 2],
+            movement: bool,
+            sight: bool,
+        }
+        let cases: Vec<Case> = serde_json::from_str(include_str!(
+            "../../../core-table/tests/fixtures/wall_direction_cases.json"
+        ))
+        .unwrap();
+        for case in cases {
+            let mut system = make_system();
+            let [x1, y1] = case.a;
+            let [x2, y2] = case.b;
+            let [sx, sy] = case.from;
+            let [ex, ey] = case.to;
+            let wall = CollisionSegment {
+                x1,
+                y1,
+                x2,
+                y2,
+                is_door: false,
+                door_open: false,
+                direction: case.direction,
+            };
+            system.set_walls(&serde_json::to_string(&[wall]).unwrap());
+            assert_eq!(
+                system.line_blocked(sx, sy, ex, ey),
+                case.movement,
+                "{case:?}"
+            );
+            assert_eq!(
+                case.direction.blocks(
+                    Vec2::new(x1, y1),
+                    Vec2::new(x2, y2),
+                    Vec2::new(sx, sy),
+                    None
+                ),
+                case.sight,
+                "{case:?}",
+            );
+        }
+    }
+
+    #[test]
     fn collinear_overlaps_and_points_are_blocked_without_blocking_disjoint_lines() {
         let a = Vec2::new(0.0, 0.0);
         let b = Vec2::new(10.0, 0.0);
@@ -954,6 +1011,7 @@ mod tests {
             y2: 0.0,
             is_door: false,
             door_open: false,
+            direction: WallDirection::Both,
         });
         sys.rebuild_index();
         assert!(sys.spatial_hash.is_some());

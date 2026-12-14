@@ -64,12 +64,16 @@ describe('planningService', () => {
     expect(config).toMatchObject({ grid_size: 100, snap_to_cell: false, bounds: [1000, 1000] });
     expect(config.ft_per_unit).toBeCloseTo(2 / 0.3048 / 100);
     useGameStore.setState({ walls: [{ table_id: 'table', x1: 90, y1: 0, x2: 90, y2: 500,
-      blocks_movement: true, is_door: false, door_state: 'closed' } as never] });
+      blocks_movement: true, is_door: false, door_state: 'closed', direction: 'left' } as never] });
     await planningService.startGhost('s1', 25, 25, 110, 110, 30);
     expect(mockManager.start_ghost).toHaveBeenCalledTimes(2);
     expect(JSON.parse(mockManager.set_walls.mock.calls.at(-1)![0])).toEqual([
-      { x1: 90, y1: 0, x2: 90, y2: 500, is_door: false, door_open: false },
+      { x1: 90, y1: 0, x2: 90, y2: 500, is_door: false, door_open: false, direction: 'left' },
     ]);
+    useGameStore.setState(state => ({ walls: state.walls.map(wall => ({ ...wall, direction: 'right' })) }));
+    await planningService.startGhost('s1', 25, 25, 110, 110, 30);
+    expect(mockManager.start_ghost).toHaveBeenCalledTimes(3);
+    expect(JSON.parse(mockManager.set_walls.mock.calls.at(-1)![0])[0].direction).toBe('right');
   });
 
   it('sends closed private boundaries to collision without sprite identities', async () => {

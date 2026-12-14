@@ -52,7 +52,7 @@ async function getManager(): Promise<PlanningManager | null> {
     const walls = rules.walls_block_movement ? state.walls
       .filter((wall) => wall.table_id === state.activeTableId && wall.blocks_movement)
       .map((wall) => ({ x1: wall.x1, y1: wall.y1, x2: wall.x2, y2: wall.y2,
-        is_door: wall.is_door, door_open: wall.door_state === 'open' })) : [];
+        is_door: wall.is_door, door_open: wall.door_state === 'open', direction: wall.direction ?? 'both' })) : [];
     const obstacles = rules.obstacles_block_movement ? geometry.shapes.map((shape, index) => {
       const xs = shape.vertices.map((point) => point[0]), ys = shape.vertices.map((point) => point[1]);
       const minX = Math.min(...xs), maxX = Math.max(...xs), minY = Math.min(...ys), maxY = Math.max(...ys);

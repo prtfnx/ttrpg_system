@@ -5,6 +5,7 @@ import {
   wallLineDash,
   doorIndicatorColor,
   drawDoorArc,
+  drawBlockedSide,
 } from '../wallVisuals';
 
 const makeWall = (overrides: Partial<WallData> = {}): WallData => ({
@@ -112,4 +113,14 @@ describe('drawDoorArc', () => {
     drawDoorArc(ctx, 0, 0, 100, 0, 'locked');
     expect(ctx.setLineDash).toHaveBeenCalledWith([]);
   });
+});
+
+it('points the chevron to the blocked side relative to endpoint order', () => {
+  const ctx = makeMockCtx();
+  drawBlockedSide(ctx, 0, 0, 100, 0, 'left');
+  expect(ctx.lineTo).toHaveBeenNthCalledWith(1, 50, -9);
+  drawBlockedSide(ctx, 100, 0, 0, 0, 'left');
+  expect(ctx.lineTo).toHaveBeenNthCalledWith(3, 50, 9);
+  drawBlockedSide(ctx, 0, 0, 100, 0, 'both');
+  expect(ctx.stroke).toHaveBeenCalledTimes(2);
 });

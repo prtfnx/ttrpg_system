@@ -20,7 +20,7 @@ import { useSpriteDragSync } from '../hooks/useSpriteDragSync';
 import { MultiSelectManager } from '../services';
 import fpsService from '../services/fps.service';
 import { performanceService } from '../services/performance.service';
-import { drawDoorArc, wallLineDash, wallLineWidth } from '../utils/wallVisuals';
+import { drawBlockedSide, drawDoorArc, wallLineDash, wallLineWidth } from '../utils/wallVisuals';
 import { FloatingLayerPicker } from './FloatingLayerPicker';
 import styles from './GameCanvas.module.css';
 import {
@@ -571,6 +571,10 @@ export const GameCanvas: React.FC = () => {
           ctx.strokeStyle = isSelected ? 'rgba(0,229,255,1)' : isHovered ? 'rgba(255,255,255,1)' : baseColor;
           ctx.stroke();
           ctx.setLineDash([]);
+
+          if (wallData?.direction) {
+            drawBlockedSide(ctx, s1[0], s1[1], s2[0], s2[1], wallData.direction);
+          }
 
           // Door arc at midpoint
           if (wallData?.is_door) {

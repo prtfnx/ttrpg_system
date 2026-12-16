@@ -169,7 +169,7 @@ function ReactionFactionEditor({ current, defaultFaction, disabled, onSave }: {
       event.preventDefault();
       if (canSave) onSave(faction || null);
     }}>
-      <label className={styles.label} htmlFor={id}>Reaction faction</label>
+      <label className={styles.label} htmlFor={id}>Combat faction</label>
       <div className={styles.row}>
         <input
           id={id}
@@ -186,7 +186,7 @@ function ReactionFactionEditor({ current, defaultFaction, disabled, onSave }: {
       </div>
       <p className={styles.hint} id={`${id}-hint`}>
         {valid
-          ? 'Matching factions are allies. Neutral disables automatic reactions for this combatant.'
+          ? 'Factions guide NPC suggestions, ranged threats, and opportunity attacks. Neutral has no allies or enemies for these rules.'
           : 'Use letters, numbers, hyphens, or underscores. Start with a letter or number.'}
       </p>
     </form>

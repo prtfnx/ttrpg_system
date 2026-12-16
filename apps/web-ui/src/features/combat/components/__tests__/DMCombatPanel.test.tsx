@@ -362,7 +362,7 @@ describe('DMCombatPanel - reaction faction', () => {
     const user = userEvent.setup();
     render(<DMCombatPanel />);
     await user.selectOptions(screen.getAllByRole('combobox')[0], 'c1');
-    const input = screen.getByRole('textbox', { name: 'Reaction faction' });
+    const input = screen.getByRole('textbox', { name: 'Combat faction' });
     expect(input).toHaveAttribute('placeholder', 'Default (opposition)');
     await user.type(input, 'City-Guard');
     await user.click(screen.getByRole('button', { name: 'Save faction' }));
@@ -386,7 +386,7 @@ describe('DMCombatPanel - reaction faction', () => {
     const user = userEvent.setup();
     render(<DMCombatPanel />);
     await user.selectOptions(screen.getAllByRole('combobox')[0], 'c2');
-    await user.clear(screen.getByRole('textbox', { name: 'Reaction faction' }));
+    await user.clear(screen.getByRole('textbox', { name: 'Combat faction' }));
     await user.click(screen.getByRole('button', { name: 'Save faction' }));
     expect(mockSendMessage).toHaveBeenCalledWith(expect.objectContaining({
       data: expect.objectContaining({ commands: [expect.objectContaining({

@@ -473,7 +473,7 @@ editable sprite metadata.
 
 A ranged attack roll has disadvantage when a hostile within five feet can act
 and has a clear sightline to the attacker. Distance uses the encounter table's
-feet or metre scale. Hostility follows the NPC-versus-party split. Invisible
+feet or metre scale. Hostility uses encounter factions. Invisible
 attackers bypass this check, and blinded combatants cannot impose it.
 
 A prone attacker rolls with disadvantage. A prone target grants melee
@@ -548,14 +548,12 @@ automated. Each trigger uses the action references whose reach was exited. Disco
 check across attacks with the same reach. Geometry is bounded to 8192
 intersections and 32 triggers.
 
-The DM can set a combatant's **Reaction faction** with
+The DM can set a combatant's **Combat faction** with
 `dm_override` and `override_type: set_reaction_faction`. The command
 requires `reaction_faction` as a name or explicit `null` to restore the
 default. Names are up to 32 lowercase letters, digits, hyphens or underscores
 and start with a letter or digit. Unassigned player combatants use `party`
-and unassigned NPCs use `opposition`. Matching factions are allies. Distinct
-factions can trigger automatic reactions, and `neutral` suppresses those
-reactions for either participant. Factions are stored in the encounter
+and unassigned NPCs use `opposition`. Matching non-neutral factions are allies. Distinct non-neutral factions are hostile. Factions govern automatic reactions, close-range ranged threats, and NPC suggestions. Neutral combatants have no allies or enemies for these rules. Factions are stored in the encounter
 snapshot and visible to DMs. The DM panel binds edits to the displayed
 encounter and state version. Pending reaction windows must settle before
 the DM can change a faction.

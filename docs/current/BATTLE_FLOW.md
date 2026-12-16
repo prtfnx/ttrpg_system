@@ -221,9 +221,8 @@ encounter actors unless the DM is doing an explicit table-edit override.
 If movement would trigger an opportunity attack, the server accepts a held
 movement intent and prompts eligible reactors in route order. The mover's
 position and movement budget stay in place until the windows settle and the
-server revalidates the route. DMs can set a combatant's **Reaction faction**
-to group allies or opt a neutral combatant out of automatic reactions. An
-unassigned fighter uses the encounter default for its player or NPC role.
+server revalidates the route. DMs can set a combatant's **Combat faction**
+to group allies for opportunity attacks, close-range ranged threats, and NPC suggestions. Neutral combatants have no allies or enemies for these rules. An unassigned fighter uses the default for its player or NPC role.
 
 Combat movement stages only the validated route's final position and translated
 geometry, then commits them with acceptance in the authenticated session.

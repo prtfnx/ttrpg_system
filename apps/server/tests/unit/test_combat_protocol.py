@@ -775,7 +775,7 @@ class TestCombatCommand:
             command_payload=CombatCommandService().parse_envelope({
                 "sequence_id": 17,
                 "commands": [{"type": "dash", "actor_id": actor.combatant_id}],
-            }).model_dump(mode="json"),
+            }).receipt_payload(),
         )
         proto = _ProtoStub(client_info={
             "c1": {"user_id": 1, "role": "player"},

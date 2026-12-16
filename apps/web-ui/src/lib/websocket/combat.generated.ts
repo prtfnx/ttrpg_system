@@ -64,6 +64,7 @@ export type CombatCommand = {
   "vulnerabilities"?: Array<string> | null;
   "immunities"?: Array<string> | null;
   "surprised"?: boolean | null;
+  "reaction_faction"?: string | null;
   "initiative"?: number | null;
   "ai_enabled"?: boolean | null;
   "ai_behavior"?: string | null;
@@ -91,7 +92,7 @@ export type CoverZonesSyncRequest = {
   "table_id": string;
 };
 
-export type DMOverrideType = "set_hp" | "set_temp_hp" | "apply_damage" | "apply_healing" | "grant_resource" | "add_condition" | "remove_condition" | "set_damage_traits" | "set_surprised" | "configure_ai" | "restore_spell_slot";
+export type DMOverrideType = "set_hp" | "set_temp_hp" | "apply_damage" | "apply_healing" | "grant_resource" | "add_condition" | "remove_condition" | "set_damage_traits" | "set_surprised" | "set_reaction_faction" | "configure_ai" | "restore_spell_slot";
 
 export type DMResourceType = "action" | "bonus_action" | "reaction" | "movement";
 
@@ -282,6 +283,7 @@ export type CombatantWire = {
   "is_npc"?: boolean;
   "is_hidden"?: boolean;
   "is_defeated"?: boolean;
+  "reaction_faction"?: ReactionFaction;
   "controlled_by"?: Array<string>;
   "ai_enabled"?: boolean;
   "ai_behavior"?: string;
@@ -321,6 +323,8 @@ export type PolygonCoverZoneWire = {
   "cover_tier": "half" | "three_quarters" | "full";
   "label": string;
 };
+
+export type ReactionFaction = string;
 
 export type RectCoverZoneWire = {
   "zone_id": string;

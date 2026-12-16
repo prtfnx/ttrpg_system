@@ -3521,6 +3521,14 @@
           "default": null,
           "title": "Surprised"
         },
+        "reaction_faction": {
+          "anyOf": [
+            {"maxLength": 32, "pattern": "^[a-z0-9][a-z0-9_-]{0,31}$", "type": "string"},
+            {"type": "null"}
+          ],
+          "default": null,
+          "title": "Reaction Faction"
+        },
         "initiative": {
           "anyOf": [
             {
@@ -3609,6 +3617,19 @@
         "type",
         "actor_id"
       ],
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "type": {"const": "dm_override"},
+              "override_type": {"const": "set_reaction_faction"}
+            },
+            "required": ["type", "override_type"]
+          },
+          "then": {"required": ["reaction_faction"]},
+          "else": {"properties": {"reaction_faction": {"type": "null"}}}
+        }
+      ],
       "title": "CombatCommand",
       "type": "object"
     },
@@ -3654,11 +3675,17 @@
         "remove_condition",
         "set_damage_traits",
         "set_surprised",
+        "set_reaction_faction",
         "configure_ai",
         "restore_spell_slot"
       ],
       "title": "DMOverrideType",
       "type": "string"
+    },
+    "reactionFaction": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9_-]{0,31}$",
+      "maxLength": 32
     },
     "DMResourceType": {
       "enum": [
@@ -4101,6 +4128,9 @@
         },
         "is_defeated": {
           "type": "boolean"
+        },
+        "reaction_faction": {
+          "$ref": "#/$defs/reactionFaction"
         },
         "controlled_by": {
           "type": "array",

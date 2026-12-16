@@ -39,6 +39,25 @@ def test_missing_commands_is_not_defaulted_to_an_empty_executable_batch():
         Message.from_dict({"type": "combat_command", "data": {"sequence_id": 42}})
 
 
+@pytest.mark.parametrize('fields, accepts', [
+    ({'reaction_faction': 'city-guard'}, True),
+    ({'reaction_faction': None}, True),
+    ({}, False),
+    ({'reaction_faction': ''}, False),
+    ({'reaction_faction': 'city guard'}, False),
+    ({'reaction_faction': 'a' * 33}, False),
+])
+def test_reaction_faction_override_requires_a_bounded_name_or_explicit_default(fields, accepts):
+    wire = command()
+    wire['data']['commands'] = [{'type': 'dm_override', 'actor_id': 'actor',
+                                'override_type': 'set_reaction_faction', **fields}]
+    if accepts:
+        assert Message.from_dict(wire).data == wire['data']
+    else:
+        with pytest.raises(ValueError, match='Invalid protocol message'):
+            Message.from_dict(wire)
+
+
 @pytest.mark.parametrize("probe", [{"combat_id": "encounter", "sequence_id": 42},
     {"combat_id": "encounter", "sequence_id": 2**53 - 1}])
 def test_state_query_accepts_a_bound_receipt_probe(probe):

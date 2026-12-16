@@ -13,7 +13,7 @@ from typing import Any, Awaitable, Callable, Literal, Optional
 from core_table.combat import CombatAction, CombatState
 from core_table.dice import validate_dice_formula
 from core_table.session_rules import TURN_RESOURCE_LIMIT_FIELDS, SessionRules, is_turn_resource_count
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
 from service.combat_action_commands import apply_combat_action
 from service.combat_environment import CombatEnvironmentDraft
 from service.combat_movement import CombatMovementDraft
@@ -65,6 +65,7 @@ class DMOverrideType(str, Enum):
     REMOVE_CONDITION = "remove_condition"
     SET_DAMAGE_TRAITS = "set_damage_traits"
     SET_SURPRISED = "set_surprised"
+    SET_REACTION_FACTION = "set_reaction_faction"
     CONFIGURE_AI = "configure_ai"
     RESTORE_SPELL_SLOT = "restore_spell_slot"
 
@@ -84,7 +85,23 @@ TABLE_ENVIRONMENT_COMMANDS = frozenset({
 
 
 class CombatCommand(BaseModel):
-    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
+    model_config = ConfigDict(
+        extra="forbid",
+        allow_inf_nan=False,
+        json_schema_extra={
+            "allOf": [{
+                "if": {
+                    "properties": {
+                        "type": {"const": CombatCommandType.DM_OVERRIDE.value},
+                        "override_type": {"const": DMOverrideType.SET_REACTION_FACTION.value},
+                    },
+                    "required": ["type", "override_type"],
+                },
+                "then": {"required": ["reaction_faction"]},
+                "else": {"properties": {"reaction_faction": {"type": "null"}}},
+            }],
+        },
+    )
 
     type: CombatCommandType
     actor_id: str = Field(min_length=1)
@@ -134,6 +151,7 @@ class CombatCommand(BaseModel):
     vulnerabilities: Optional[list[str]] = None
     immunities: Optional[list[str]] = None
     surprised: Optional[bool] = None
+    reaction_faction: str | None = Field(default=None, max_length=32, pattern=r'^[a-z0-9][a-z0-9_-]{0,31}$')
     initiative: Optional[float] = None
     ai_enabled: Optional[bool] = None
     ai_behavior: Optional[str] = None
@@ -167,6 +185,15 @@ class CombatCommand(BaseModel):
             return [str(v) for v in value if v]
         return [str(value)]
 
+    @model_validator(mode='after')
+    def _validate_reaction_faction(self):
+        if self.type == CombatCommandType.DM_OVERRIDE and self.override_type == DMOverrideType.SET_REACTION_FACTION:
+            if 'reaction_faction' not in self.model_fields_set:
+                raise ValueError('reaction_faction is required. Use null for the default.')
+        elif self.reaction_faction is not None:
+            raise ValueError('reaction_faction requires a faction override')
+        return self
+
 
 class CombatCommandEnvelope(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -179,6 +206,14 @@ class CombatCommandEnvelope(BaseModel):
     @classmethod
     def from_payload(cls, payload: dict[str, Any]) -> "CombatCommandEnvelope":
         return cls.model_validate(payload)
+
+    def receipt_payload(self) -> dict[str, Any]:
+        payload = self.model_dump(mode='json')
+        for command in payload['commands']:
+            if command['override_type'] != DMOverrideType.SET_REACTION_FACTION.value:
+                # Keep older commands comparable to receipts created before factions.
+                command.pop('reaction_faction')
+        return payload
 
 
 @dataclass(frozen=True)
@@ -810,6 +845,10 @@ class CombatCommandService:
                 behavior=command.ai_behavior,
             )
 
+        if command.override_type == DMOverrideType.SET_REACTION_FACTION:
+            actor.reaction_faction = command.reaction_faction
+            return {'override_type': command.override_type.value, 'combatant_id': actor_id}
+
         if command.override_type == DMOverrideType.RESTORE_SPELL_SLOT:
             if command.slot_level is None:
                 return {"error": "slot_level required"}
@@ -1235,6 +1274,7 @@ class CombatCommandService:
             actor = self._get_combatant(state, actor_id)
             if (
                 actor is None
+                or actor.is_npc
                 or context.user_id is None
                 or str(context.user_id) not in actor.controlled_by
             ):
@@ -1305,7 +1345,7 @@ class CombatCommandService:
         )
         if stored is None:
             return None
-        if not stored.matches_payload(envelope.model_dump(mode="json")):
+        if not stored.matches_payload(envelope.receipt_payload()):
             return self._reject(envelope.sequence_id, 0, 'Combat command identity already owns different input',
                                 {'code': 'combat_identity_conflict'})
         return CombatCommandResult.from_dict(stored.result, duplicate=True)
@@ -1348,7 +1388,7 @@ class CombatCommandService:
             sequence_id=envelope.sequence_id,
             actor_id=result.applied[0].get("actor_id") if result.applied else None,
             command_type=command_types[0] if len(command_types) == 1 else "batch",
-            command_payload=envelope.model_dump(mode="json"),
+            command_payload=envelope.receipt_payload(),
             result_payload=result.to_dict(),
             state_before=snapshot or {},
             state_after=state_after,
@@ -1388,7 +1428,7 @@ class CombatCommandService:
             sequence_id=envelope.sequence_id,
             actor_id=result.applied[0].get("actor_id") if result.applied else None,
             command_type=command_types[0] if len(command_types) == 1 else "batch",
-            command_payload=envelope.model_dump(mode="json"),
+            command_payload=envelope.receipt_payload(),
             result_payload=result.to_dict(),
             state_before=snapshot or {},
             state_after=state_after,

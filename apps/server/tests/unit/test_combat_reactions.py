@@ -191,6 +191,58 @@ async def test_other_user_cannot_pass_another_players_reaction(game):
     assert not result.accepted and "control" in result.reason
 
 
+@pytest.mark.parametrize('mover_is_npc,reactor_is_npc,mover_faction,reactor_faction,hostile', [
+    (True, False, None, None, True),
+    (True, False, 'party', None, False),
+    (True, True, None, 'rivals', True),
+    (False, False, None, 'rivals', True),
+    (True, False, 'neutral', None, False),
+    (True, False, None, 'neutral', False),
+])
+def test_reaction_factions_are_independent_of_npc_identity(game, mover_is_npc, reactor_is_npc,
+                                                         mover_faction, reactor_faction, hostile):
+    table, state, mover, reactor, *_ = game
+    mover.is_npc, reactor.is_npc = mover_is_npc, reactor_is_npc
+    mover.reaction_faction, reactor.reaction_faction = mover_faction, reactor_faction
+    triggers = eligible_triggers(state, table, mover, [(50, 25), (175, 25)])
+    assert bool(triggers) is hostile
+
+
+def test_a_hidden_mover_does_not_trigger_player_prompts_in_a_rival_faction(game):
+    table, state, mover, reactor, *_ = game
+    mover.is_npc = False
+    mover.is_hidden = True
+    mover.reaction_faction = 'rivals'
+    assert not eligible_triggers(state, table, mover, [(50, 25), (175, 25)])
+    assert reactor.has_reaction
+
+
+async def test_faction_edit_requires_dm_and_waits_for_pending_reactions(game):
+    _, state, mover, _, service, context = game
+    command = {'type': 'dm_override', 'actor_id': mover.combatant_id,
+               'override_type': 'set_reaction_faction', 'reaction_faction': 'party'}
+    envelope = service.parse_envelope({'commands': [command]})
+    denied = await service.apply_async(envelope, context('player', 1))
+    assert not denied.accepted and denied.reason == 'DMs only'
+    await apply(game, move_payload(game))
+    denied = await service.apply_async(envelope, context())
+    assert not denied.accepted and 'pending reactions' in denied.reason
+    active = CombatEngine.get_state(state.session_id)
+    assert active is not None and active.combatants[0].reaction_faction is None
+
+
+async def test_npc_controller_cannot_answer_a_dm_reaction(game):
+    reactor = game[3]
+    reactor.is_npc = True
+    reactor.reaction_faction = 'rivals'
+    await apply(game, move_payload(game))
+    result = await game[4].apply_async(
+        game[4].parse_envelope({"commands": [reply(game, False)]}), game[5]("player", 1),
+    )
+    assert not result.accepted and "control" in result.reason
+    assert (await apply(game, reply(game, False), sequence=2)).applied[0]["result"]["movement_status"] == "completed"
+
+
 async def test_expiry_is_internal_and_does_not_consume_reaction(game, monkeypatch):
     await apply(game, move_payload(game))
     expiry = {"type": "expire_opportunity_attacks", "actor_id": "moving"}

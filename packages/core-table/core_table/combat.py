@@ -105,6 +105,11 @@ class Combatant:
     spell_attack_bonus: int = 0
     save_modifiers: dict[str, int] = field(default_factory=dict)
     actor_actions: list[dict] = field(default_factory=list)
+    reaction_faction: str | None = None
+
+    @property
+    def effective_reaction_faction(self) -> str:
+        return self.reaction_faction or ('opposition' if self.is_npc else 'party')
 
     @property
     def has_action(self) -> bool:
@@ -210,10 +215,12 @@ class Combatant:
             'spell_attack_bonus': self.spell_attack_bonus,
             'save_modifiers': self.save_modifiers,
             'actor_actions': self.actor_actions,
+            **({'reaction_faction': self.reaction_faction} if self.reaction_faction is not None else {}),
         }
 
     def to_dict_for_player(self, hp_visibility: str) -> dict:
         d = self.to_dict()
+        d.pop('reaction_faction', None)
         if self.is_npc:
             if hp_visibility == 'none':
                 d.pop('hp')

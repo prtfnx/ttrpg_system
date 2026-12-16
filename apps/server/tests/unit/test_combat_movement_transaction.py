@@ -15,6 +15,7 @@ from database import crud, models
 from service import combat_persistence_service as persistence_module
 from service.combat_engine import CombatEngine
 from service.combat_persistence_service import CombatPersistenceService
+from service.combat_state_presenter import CombatStatePresenter
 from service.protocol.base import ServerProtocol
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -100,6 +101,39 @@ async def test_rejected_later_action_never_writes_movement(game):
     response = await game.command([game.move(), game.attack(target_id="missing")])
     assert response.type == MessageType.ACTION_REJECTED and response.data["failed_index"] == 1
     assert_rejected_unchanged(game, before)
+
+
+async def test_faction_edit_is_private_and_round_trips_through_the_encounter_journal(game):
+    change = {'type': 'dm_override', 'actor_id': 'hero',
+              'override_type': 'set_reaction_faction', 'reaction_faction': 'city-guard'}
+    accepted = await game.command([change])
+    assert accepted.type == MessageType.ACTION_RESULT
+    CombatEngine._active.pop(game.code)
+    restored = CombatEngine.restore(game.code)
+    assert restored is not None and restored.state_version == 2
+    assert next(actor for actor in restored.combatants if actor.entity_id == 'hero').reaction_faction == 'city-guard'
+    view = CombatStatePresenter.for_client(restored, 'player')
+    assert view is not None and all('reaction_faction' not in item for item in view['combatants'])
+
+    retry = await game.command([change])
+    assert retry.type == MessageType.ACTION_RESULT and retry.data['duplicate']
+    reset = await game.command([{**change, 'reaction_faction': None}], sequence=3)
+    assert reset.type == MessageType.ACTION_RESULT
+    assert all('reaction_faction' not in item for item in reset.data['combat']['combatants'])
+    with game.factory() as db:
+        row = db.query(models.CombatActionJournal).filter_by(sequence_id=3).one()
+        assert json.loads(row.command_payload_json)['commands'][0]['reaction_faction'] is None
+
+
+async def test_existing_command_receipts_keep_their_identity_after_factions_are_added(game):
+    command = {'type': 'dm_override', 'actor_id': 'hero', 'override_type': 'set_hp', 'value': 12}
+    response = await game.command([command])
+    assert response.type == MessageType.ACTION_RESULT
+    with game.factory() as db:
+        row = db.query(models.CombatActionJournal).filter_by(sequence_id=2).one()
+        assert 'reaction_faction' not in json.loads(row.command_payload_json)['commands'][0]
+    retry = await game.command([command])
+    assert retry.type == MessageType.ACTION_RESULT and retry.data['duplicate']
 
 
 @pytest.mark.parametrize("mixed_batch", [False, True])

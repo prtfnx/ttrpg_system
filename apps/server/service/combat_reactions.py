@@ -47,12 +47,13 @@ def _copy_reaction_scene(table, mover):
 
 
 def eligible_triggers(state, table, mover, path, *, enforce_cover=False):
-    if mover.is_disengaging or not mover.can_move():
+    faction = mover.effective_reaction_faction
+    if faction == 'neutral' or mover.is_disengaging or not mover.can_move():
         return []
     candidates = [
         actor
         for actor in state.combatants
-        if actor.is_npc != mover.is_npc
+        if actor.effective_reaction_faction not in (faction, 'neutral')
         and actor.has_reaction
         and actor.can_take_action()
     ]
@@ -64,7 +65,7 @@ def eligible_triggers(state, table, mover, path, *, enforce_cover=False):
     triggers, checks = [], 0
     scene = None
     for actor in candidates:
-        if mover.is_npc and mover.is_hidden and not actor.is_npc:
+        if mover.is_hidden and not actor.is_npc:
             continue
         token = table.find_entity_by_sprite_id(actor.entity_id)
         if token is None:

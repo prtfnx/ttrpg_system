@@ -1726,7 +1726,7 @@ def test_duplicate_command_returns_stored_result_without_mutating_state():
         command_payload=CombatCommandService().parse_envelope({
             "sequence_id": 15,
             "commands": [{"type": "dash", "actor_id": actor.combatant_id}],
-        }).model_dump(mode="json"),
+        }).receipt_payload(),
     )
     service = CombatCommandService(persistence=persistence)
     envelope = service.parse_envelope({

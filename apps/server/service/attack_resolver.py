@@ -159,7 +159,7 @@ class AttackResolver:
         if origin is None:
             return False
         for c in combat.combatants:
-            if c.is_npc == attacker.is_npc or c.entity_id == attacker.entity_id or not c.can_take_action():
+            if not attacker.is_hostile_to(c) or c.entity_id == attacker.entity_id or not c.can_take_action():
                 continue
             position = combat_token_position(table, c.entity_id)
             if (position is not None and math.dist(position, origin) * scale <= 5 + 1e-6

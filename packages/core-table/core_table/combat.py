@@ -111,6 +111,13 @@ class Combatant:
     def effective_reaction_faction(self) -> str:
         return self.reaction_faction or ('opposition' if self.is_npc else 'party')
 
+    def is_hostile_to(self, other: 'Combatant') -> bool:
+        own, theirs = self.effective_reaction_faction, other.effective_reaction_faction
+        return own != theirs and 'neutral' not in (own, theirs)
+
+    def is_allied_with(self, other: 'Combatant') -> bool:
+        return self.effective_reaction_faction == other.effective_reaction_faction != 'neutral'
+
     @property
     def has_action(self) -> bool:
         return self.actions_remaining > 0

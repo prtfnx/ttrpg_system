@@ -14,21 +14,11 @@ class AIDecision:
     reasoning: str = ""
 
 
-def _lowest_initiative_enemy(combatant: Combatant, combat: CombatState) -> Optional[Combatant]:
-    enemies = [c for c in combat.combatants
-               if c.combatant_id != combatant.combatant_id
-               and c.is_npc != combatant.is_npc  # opposite side
-               and not c.is_defeated]
-    if not enemies:
-        return None
-    return min(enemies, key=lambda c: c.initiative or 0)
-
-
 def _most_wounded_ally(combatant: Combatant, combat: CombatState) -> Optional[Combatant]:
     allies = [
         c for c in combat.combatants
         if c.combatant_id != combatant.combatant_id
-        and c.is_npc == combatant.is_npc
+        and combatant.is_allied_with(c)
         and not c.is_defeated and c.max_hp > 0 and c.hp < c.max_hp
     ]
     if not allies:
@@ -55,14 +45,13 @@ class NPCAIEngine:
         if behavior == "defensive" and hp_ratio < 0.5:
             return AIDecision("dodge", reasoning="Defensive: dodge when hurt")
 
-        target = _lowest_initiative_enemy(combatant, combat)
-        if not target:
+        enemies = [c for c in combat.combatants if combatant.is_hostile_to(c) and not c.is_defeated]
+        if not enemies:
             return AIDecision("skip", reasoning="No valid targets")
 
+        target = min(enemies, key=lambda c: c.initiative or 0)
         # Tactical: prefer most wounded
         if behavior == "tactical":
-            enemies = [c for c in combat.combatants
-                       if c.is_npc != combatant.is_npc and not c.is_defeated]
             wounded = [e for e in enemies if e.max_hp and e.hp / e.max_hp < 0.75]
             if wounded:
                 target = min(wounded, key=lambda c: c.hp / c.max_hp)

@@ -4,6 +4,7 @@ import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '../..'))
 
+import pytest
 from core_table.combat import Combatant, CombatPhase, CombatState
 from service.npc_ai import NPCAIEngine
 
@@ -76,3 +77,28 @@ def test_defensive_no_enemies():
     player.is_defeated = True
     decision = ai.decide_action(npc, state, 'defensive')
     assert decision.action_type in ('pass', 'move', 'defend', 'skip', 'dodge', 'attack')
+
+
+@pytest.mark.parametrize('behavior', ['aggressive', 'tactical'])
+def test_ai_attacks_only_hostile_factions(behavior):
+    npc, player, state = make_combat_with_npc()
+    npc.reaction_faction = 'party'
+    player.hp = 1
+    player.initiative = 1
+    neutral = Combatant('neutral', 'bystander', reaction_faction='neutral', hp=1, max_hp=20, initiative=2)
+    rival = Combatant('rival', 'rival-token', is_npc=True, hp=8, max_hp=10, initiative=10)
+    state.combatants.extend([neutral, rival])
+    decision = ai.decide_action(npc, state, behavior)
+    assert (decision.action_type, decision.target_id) == ('attack', rival.combatant_id)
+
+
+def test_support_ai_can_heal_a_player_ally_and_ignores_neutrals():
+    npc, player, state = make_combat_with_npc()
+    npc.reaction_faction = 'party'
+    player.hp = 10
+    neutral = Combatant('neutral', 'bystander', is_npc=True, reaction_faction='neutral', hp=1, max_hp=20)
+    state.combatants.append(neutral)
+    decision = ai.decide_action(npc, state, 'support')
+    assert (decision.action_type, decision.target_id) == ('heal', player.combatant_id)
+    npc.reaction_faction = 'neutral'
+    assert ai.decide_action(npc, state, 'support').action_type == 'skip'

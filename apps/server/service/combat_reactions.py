@@ -47,13 +47,12 @@ def _copy_reaction_scene(table, mover):
 
 
 def eligible_triggers(state, table, mover, path, *, enforce_cover=False):
-    faction = mover.effective_reaction_faction
-    if faction == 'neutral' or mover.is_disengaging or not mover.can_move():
+    if mover.is_disengaging or not mover.can_move():
         return []
     candidates = [
         actor
         for actor in state.combatants
-        if actor.effective_reaction_faction not in (faction, 'neutral')
+        if actor.is_hostile_to(mover)
         and actor.has_reaction
         and actor.can_take_action()
     ]

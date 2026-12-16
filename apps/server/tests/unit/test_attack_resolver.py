@@ -7,10 +7,11 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), '../..'))
 from unittest.mock import patch
 
 import pytest
-from core_table.combat import Combatant
+from core_table.combat import Combatant, CombatState
 from core_table.conditions import ActiveCondition, ConditionType
 from core_table.dice import DiceRollResult
 from core_table.session_rules import SessionRules
+from core_table.table import VirtualTable
 from service.attack_resolver import AttackResolver
 
 
@@ -127,6 +128,31 @@ def test_no_dodge_uses_normal_roll(resolver):
         resolver.resolve_attack(attacker, target, attack_bonus=0, damage_formula='1d6')
 
     mock_dis.assert_not_called()
+
+
+@pytest.mark.parametrize('attacker_faction,nearby_is_npc,nearby_faction,threat', [
+    (None, True, None, True),
+    (None, True, 'party', False),
+    (None, False, 'rivals', True),
+    (None, True, 'neutral', False),
+    ('neutral', True, None, False),
+])
+def test_ranged_disadvantage_respects_encounter_factions(
+    resolver, attacker_faction, nearby_is_npc, nearby_faction, threat,
+):
+    table = VirtualTable('Fight', 500, 500)
+    attacker = make_attacker(reaction_faction=attacker_faction)
+    defender = make_target(is_npc=True)
+    nearby = Combatant('nearby', 'e_nearby', is_npc=nearby_is_npc,
+                        reaction_faction=nearby_faction, hp=10, max_hp=10)
+    for actor, x in ((attacker, 25), (defender, 225), (nearby, 65)):
+        table.add_entity({'sprite_id': actor.entity_id, 'layer': 'tokens', 'position': [x, 25]})
+    combat = CombatState('fight', 'session', str(table.table_id), combatants=[attacker, defender, nearby])
+    with patch('core_table.dice.random.randint', side_effect=lambda _low, high: min(10, high)):
+        result = resolver.resolve_attack(attacker, defender, 10, '1d6', attack_type='ranged',
+                                         table=table, combat=combat)
+    assert result.attack_roll is not None
+    assert result.attack_roll.advantage == ('disadvantage' if threat else None)
 
 
 def test_natural_twenty_increases_ordinary_damage(resolver):

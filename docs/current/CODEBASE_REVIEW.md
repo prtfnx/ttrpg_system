@@ -62,10 +62,10 @@ Read [Battle flow](BATTLE_FLOW.md), [Combat commands](reference/COMBAT_COMMANDS.
 - Automated combat supports bounded explicit damage definitions. Areas,
   upcasting, healing, conditions, summons and prose-only effects require DM
   manual resolution; a curated rules catalogue remains separate work.
-- Opportunity attacks now have durable server-owned windows and private controller
-  prompts. Automation uses structured melee actions and NPC-versus-party hostility.
-  Explicit factions, non-damage reactions and stepwise partial movement spending
-  remain separate rules work; the current move completes atomically.
+- Opportunity attacks have durable server-owned windows and private controller
+  prompts. Automated melee reactions use the DM's encounter factions, with
+  party and opposition defaults. Non-damage reactions and stepwise movement
+  spending remain separate rules work. The current move completes atomically.
 - Movement previews are estimates checked again by the server. The bounded
   search compares routes using difficult terrain and diagonal costs. The
   movement control shows cost and destination. A range heatmap and automatic
@@ -341,3 +341,12 @@ on the canvas. Type presets set the flags on placement, and a table change
 discards a draft. The wall list uses tracked deletions so a rejected command
 can restore the preview. Shared Python/Rust geometry cases cover both
 directions and movement split at contact.
+
+## Reaction factions, 16 December 2026
+
+DMs can assign allies, opposing groups or neutral combatants for automatic
+opportunity attacks. Faction edits are versioned, restored from the saved
+encounter and private to DMs. Older encounters use the party and opposition
+defaults, and existing request receipts keep their original identity.
+Reaction discovery reuses one detached scene and checks attacks with the same
+reach together.

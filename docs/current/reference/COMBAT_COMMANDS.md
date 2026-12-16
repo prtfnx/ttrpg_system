@@ -194,6 +194,7 @@ Current `DMOverrideType` values:
 - `remove_condition`
 - `set_damage_traits`
 - `set_surprised`
+- `set_reaction_faction`
 - `configure_ai`
 - `restore_spell_slot`
 
@@ -541,13 +542,23 @@ using table units. They check sight-blocking walls and shared obstacle geometry,
 reaction availability, health, ability to act and Disengage. A route that enters
 and later leaves reach can trigger. An occluded exit does not suppress a later
 visible, eligible exit on the same route; each reach contributes its first
-eligible exit within the existing geometry budgets. Automatic hostility currently follows NPC
-versus party; explicit factions and friendly-NPC exceptions require DM judgment.
-Hidden NPC movers do not generate player prompts. Only supported structured
-melee definitions are automated. Each trigger uses the action references whose
-reach was exited. Discovery reuses one detached table and shares each exit
+eligible exit within the existing geometry budgets. Hidden movers do not
+generate player prompts. Only supported structured melee definitions are
+automated. Each trigger uses the action references whose reach was exited. Discovery reuses one detached table and shares each exit
 check across attacks with the same reach. Geometry is bounded to 8192
 intersections and 32 triggers.
+
+The DM can set a combatant's **Reaction faction** with
+`dm_override` and `override_type: set_reaction_faction`. The command
+requires `reaction_faction` as a name or explicit `null` to restore the
+default. Names are up to 32 lowercase letters, digits, hyphens or underscores
+and start with a letter or digit. Unassigned player combatants use `party`
+and unassigned NPCs use `opposition`. Matching factions are allies. Distinct
+factions can trigger automatic reactions, and `neutral` suppresses those
+reactions for either participant. Factions are stored in the encounter
+snapshot and visible to DMs. The DM panel binds edits to the displayed
+encounter and state version. Pending reaction windows must settle before
+the DM can change a faction.
 
 Windows resolve in route order. A controller of the reacting player character,
 or a DM, may use or pass the current trigger. NPC reactions belong to DMs.

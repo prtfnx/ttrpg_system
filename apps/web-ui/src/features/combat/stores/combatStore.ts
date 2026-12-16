@@ -48,6 +48,7 @@ export interface Combatant {
   armor_class?: number;
   conditions: ActiveCondition[];
   is_npc: boolean;
+  reaction_faction?: string;
   is_hidden: boolean;
   is_defeated: boolean;
   controlled_by: string[];

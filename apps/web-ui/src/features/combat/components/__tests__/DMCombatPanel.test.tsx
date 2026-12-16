@@ -356,6 +356,46 @@ describe('DMCombatPanel - active combat', () => {
   });
 });
 
+describe('DMCombatPanel - reaction faction', () => {
+  it('sets a faction using the displayed encounter version', async () => {
+    useCombatStore.setState({ combat: mockCombat });
+    const user = userEvent.setup();
+    render(<DMCombatPanel />);
+    await user.selectOptions(screen.getAllByRole('combobox')[0], 'c1');
+    const input = screen.getByRole('textbox', { name: 'Reaction faction' });
+    expect(input).toHaveAttribute('placeholder', 'Default (opposition)');
+    await user.type(input, 'City-Guard');
+    await user.click(screen.getByRole('button', { name: 'Save faction' }));
+    expect(mockSendMessage).toHaveBeenCalledWith(expect.objectContaining({
+      type: 'combat_command',
+      data: expect.objectContaining({
+        combat_id: mockCombat.combat_id,
+        expected_state_version: mockCombat.state_version,
+        commands: [expect.objectContaining({
+          type: 'dm_override', actor_id: 'c1', override_type: 'set_reaction_faction', reaction_faction: 'city-guard',
+        })],
+      }),
+    }));
+  });
+
+  it('clears an explicit faction with an explicit null', async () => {
+    useCombatStore.setState({ combat: {
+      ...mockCombat,
+      combatants: mockCombat.combatants.map(actor => ({ ...actor, reaction_faction: 'city-guard' })),
+    } });
+    const user = userEvent.setup();
+    render(<DMCombatPanel />);
+    await user.selectOptions(screen.getAllByRole('combobox')[0], 'c2');
+    await user.clear(screen.getByRole('textbox', { name: 'Reaction faction' }));
+    await user.click(screen.getByRole('button', { name: 'Save faction' }));
+    expect(mockSendMessage).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({ commands: [expect.objectContaining({
+        actor_id: 'c2', override_type: 'set_reaction_faction', reaction_faction: null,
+      })] }),
+    }));
+  });
+});
+
 describe('DMCombatPanel - HP management', () => {
   beforeEach(() => useCombatStore.setState({ combat: mockCombat }));
 

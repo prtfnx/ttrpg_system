@@ -3,7 +3,7 @@ import { useOptionalProtocol } from '@lib/api';
 import { createMessage, MessageType, type MessageType as ProtocolMessageType } from '@lib/websocket';
 import { useCallback } from 'react';
 import { createCombatMessage } from '@lib/websocket/combatMessages';
-import type { CombatCommand, CombatCommandEnvelope } from '@lib/websocket/combat.generated';
+import type { CombatCommand, CombatCommandEnvelope, DMOverrideType, DMResourceType } from '@lib/websocket/combat.generated';
 
 export type CombatCommandType = 'dash' | 'dodge' | 'disengage' | 'end_turn';
 
@@ -62,20 +62,9 @@ export interface SpellCommandInput {
   isConcentration?: boolean;
 }
 
-export type DMOverrideType =
-  | 'set_hp'
-  | 'set_temp_hp'
-  | 'apply_damage'
-  | 'apply_healing'
-  | 'grant_resource'
-  | 'add_condition'
-  | 'remove_condition'
-  | 'set_damage_traits'
-  | 'set_surprised'
-  | 'configure_ai'
-  | 'restore_spell_slot';
+export type { DMOverrideType, DMResourceType } from '@lib/websocket/combat.generated';
 
-export type DMResourceType = 'action' | 'bonus_action' | 'reaction' | 'movement';
+type CombatPreconditions = Pick<CombatCommandEnvelope, 'combat_id' | 'expected_state_version'>;
 
 export interface DMOverrideInput {
   actorId: string;
@@ -90,6 +79,7 @@ export interface DMOverrideInput {
   vulnerabilities?: string[];
   immunities?: string[];
   surprised?: boolean;
+  reactionFaction?: string | null;
   aiEnabled?: boolean;
   aiBehavior?: string;
   slotLevel?: number;
@@ -110,6 +100,7 @@ function buildDMOverrideCommand(input: DMOverrideInput): CombatCommandPayload {
     vulnerabilities: input.vulnerabilities,
     immunities: input.immunities,
     surprised: input.surprised,
+    reaction_faction: input.reactionFaction,
     ai_enabled: input.aiEnabled,
     ai_behavior: input.aiBehavior,
     slot_level: input.slotLevel,
@@ -189,15 +180,16 @@ export function useCombatCommands() {
     })
   ), [sendCommand]);
 
-  const sendDMOverrides = useCallback((inputs: DMOverrideInput[]) => (
+  const sendDMOverrides = useCallback((inputs: DMOverrideInput[], preconditions?: CombatPreconditions) => (
     inputs.length > 0 && sendCommandBatch({
+      ...preconditions,
       sequence_id: nextCombatSequenceId(),
       commands: inputs.map(buildDMOverrideCommand),
     })
   ), [sendCommandBatch]);
 
-  const sendDMOverride = useCallback((input: DMOverrideInput) => (
-    sendDMOverrides([input])
+  const sendDMOverride = useCallback((input: DMOverrideInput, preconditions?: CombatPreconditions) => (
+    sendDMOverrides([input], preconditions)
   ), [sendDMOverrides]);
 
   const rollInitiative = useCallback((combatantId: string) => (

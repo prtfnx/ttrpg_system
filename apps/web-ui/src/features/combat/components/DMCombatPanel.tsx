@@ -2,7 +2,7 @@ import { useGameStore } from '@/store';
 import type { Character, Sprite } from '@/types';
 import { isDM } from '@features/session/types/roles';
 import { isValidUUID } from '@lib/websocket';
-import { useMemo, useState } from 'react';
+import { useId, useMemo, useState } from 'react';
 import { useCombatCommands, type CombatantReferenceInput } from '../hooks/useCombatCommands';
 import { useCombatStore } from '../stores/combatStore';
 import styles from './DMCombatPanel.module.css';
@@ -149,6 +149,47 @@ function PreCombatSetup({ onCancel }: { onCancel?: () => void }) {
         {onCancel && <button className={styles.secondaryBtn} onClick={onCancel}>Cancel</button>}
       </div>
     </div>
+  );
+}
+
+function ReactionFactionEditor({ current, defaultFaction, disabled, onSave }: {
+  current?: string;
+  defaultFaction: string;
+  disabled: boolean;
+  onSave: (faction: string | null) => void;
+}) {
+  const id = useId();
+  const [draft, setDraft] = useState(current ?? '');
+  const faction = draft.trim().toLowerCase();
+  const valid = faction === '' || /^[a-z0-9][a-z0-9_-]{0,31}$/.test(faction);
+  const canSave = !disabled && valid && faction !== (current ?? '');
+
+  return (
+    <form className={styles.section} onSubmit={event => {
+      event.preventDefault();
+      if (canSave) onSave(faction || null);
+    }}>
+      <label className={styles.label} htmlFor={id}>Reaction faction</label>
+      <div className={styles.row}>
+        <input
+          id={id}
+          className={styles.input}
+          placeholder={`Default (${defaultFaction})`}
+          maxLength={32}
+          value={draft}
+          onChange={event => setDraft(event.target.value)}
+          disabled={disabled}
+          aria-invalid={!valid}
+          aria-describedby={`${id}-hint`}
+        />
+        <button className={styles.btn} type="submit" disabled={!canSave}>Save faction</button>
+      </div>
+      <p className={styles.hint} id={`${id}-hint`}>
+        {valid
+          ? 'Matching factions are allies. Neutral disables automatic reactions for this combatant.'
+          : 'Use letters, numbers, hyphens, or underscores. Start with a letter or number.'}
+      </p>
+    </form>
   );
 }
 
@@ -352,6 +393,18 @@ export function DMCombatPanel({ onCancelSetup }: { onCancelSetup?: () => void } 
           ))}
         </select>
       </div>
+
+      {selectedCombatant && (
+        <ReactionFactionEditor
+          key={JSON.stringify([combat.combat_id, selectedId, selectedCombatant.reaction_faction])}
+          current={selectedCombatant.reaction_faction}
+          defaultFaction={selectedCombatant.is_npc ? 'opposition' : 'party'}
+          disabled={stateVersion === undefined || Boolean(combat.pending_movement)}
+          onSave={reactionFaction => sendDMOverride({
+            actorId: selectedCombatant.combatant_id, overrideType: 'set_reaction_faction', reactionFaction,
+          }, { combat_id: combat.combat_id, expected_state_version: stateVersion })}
+        />
+      )}
 
       <div className={styles.section}>
         <label className={styles.label} htmlFor="combat-set-hp">Set HP</label>

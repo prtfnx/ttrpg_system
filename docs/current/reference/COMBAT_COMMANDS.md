@@ -545,7 +545,9 @@ eligible exit within the existing geometry budgets. Automatic hostility currentl
 versus party; explicit factions and friendly-NPC exceptions require DM judgment.
 Hidden NPC movers do not generate player prompts. Only supported structured
 melee definitions are automated. Each trigger uses the action references whose
-reach was exited. Geometry is bounded to 8192 intersections and 32 triggers.
+reach was exited. Discovery reuses one detached table and shares each exit
+check across attacks with the same reach. Geometry is bounded to 8192
+intersections and 32 triggers.
 
 Windows resolve in route order. A controller of the reacting player character,
 or a DM, may use or pass the current trigger. NPC reactions belong to DMs.

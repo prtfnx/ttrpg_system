@@ -2,11 +2,13 @@
 
 from copy import deepcopy
 from dataclasses import replace
+from unittest.mock import Mock
 
 import pytest
 from core_table.combat import Combatant, CombatPhase, CombatState
 from core_table.conditions import ActiveCondition, ConditionType
 from core_table.table import CoverZone, VirtualTable
+from service import combat_reactions
 from service.attack_resolver import AttackResult
 from service.combat_actions import available_combat_actions
 from service.combat_command_service import CombatCommandContext, CombatCommandService
@@ -380,10 +382,10 @@ def test_reach_exit_at_an_angle_does_not_lose_the_trigger_to_rounding(game,end):
     assert eligible_triggers(game[1],game[0],game[2],[[50,25],end])
 
 
-def test_occluded_exit_does_not_hide_a_later_visible_exit_on_the_same_route(game):
+def test_occluded_exit_does_not_hide_a_later_visible_exit_on_the_same_route(game, monkeypatch):
     from types import SimpleNamespace
 
-    table, state, mover, *_ = game
+    table, state, mover, reacting_actor, *_ = game
     token = table.find_entity_by_sprite_id("mover")
     reactor = table.find_entity_by_sprite_id("reactor")
     assert token is not None and reactor is not None
@@ -393,9 +395,20 @@ def test_occluded_exit_does_not_hide_a_later_visible_exit_on_the_same_route(game
     table.walls["screen"] = SimpleNamespace(
         blocks_sight=True, is_door=False, x1=235, y1=150, x2=235, y2=235,
     )
+    reacting_actor.actor_actions.append({
+        **reacting_actor.actor_actions[0], "name": "Second sword",
+    })
+    copy_scene = Mock(wraps=combat_reactions._copy_reaction_scene)
+    check_geometry = Mock(wraps=combat_reactions.validate_targets)
+    monkeypatch.setattr(combat_reactions, "_copy_reaction_scene", copy_scene)
+    monkeypatch.setattr(combat_reactions, "validate_targets", check_geometry)
     # Leave reach behind the screen, go around it, then leave visible reach.
     path = [[240, 200], [275, 200], [275, 275], [200, 275], [200, 225], [200, 125]]
     triggers = eligible_triggers(state, table, mover, path)
     assert len(triggers) == 1
+    assert triggers[0]["action_ids"] == [action.action_id for action in available_combat_actions(reacting_actor)]
     assert triggers[0]["point"] == pytest.approx([200, 150], abs=1e-6)
     assert triggers[0]["route_order"] > 4
+    assert token.position == (240, 200)
+    copy_scene.assert_called_once_with(table, mover)
+    assert check_geometry.call_count == 2

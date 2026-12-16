@@ -5,11 +5,12 @@ from __future__ import annotations
 import math
 import time
 import uuid
+from collections import defaultdict
 from copy import deepcopy
 from dataclasses import replace
 
 from service.combat_action_commands import ActionCommandRejected, apply_combat_action, validate_targets
-from service.combat_actions import available_combat_actions
+from service.combat_actions import CombatActionDefinition, available_combat_actions
 from service.combat_geometry import feet_per_pixel
 from utils.blocking import run_blocking
 from utils.roles import can_interact, is_dm
@@ -37,13 +38,12 @@ def _exit_point(start, end, center, radius):
     return None
 
 
-def _table_at(table, mover, point):
+def _copy_reaction_scene(table, mover):
     copied = deepcopy(table)
     token = copied.find_entity_by_sprite_id(mover.entity_id)
     if token is None:
         raise ValueError("Moving token is unavailable")
-    token.position = tuple(point)
-    return copied
+    return copied, token
 
 
 def eligible_triggers(state, table, mover, path, *, enforce_cover=False):
@@ -62,18 +62,18 @@ def eligible_triggers(state, table, mover, path, *, enforce_cover=False):
         raise ValueError("Reaction geometry requires the encounter table")
     factor = feet_per_pixel(table)
     triggers, checks = [], 0
+    scene = None
     for actor in candidates:
         if mover.is_npc and mover.is_hidden and not actor.is_npc:
             continue
         token = table.find_entity_by_sprite_id(actor.entity_id)
         if token is None:
             continue
-        actions = [
-            action
-            for action in available_combat_actions(actor)
-            if action.kind == "attack" and action.attack_type == "melee" and action.action_cost == "action"
-        ]
-        for reach in sorted({action.range_ft for action in actions}):
+        actions_by_reach: dict[float, list[CombatActionDefinition]] = defaultdict(list)
+        for action in available_combat_actions(actor):
+            if action.kind == "attack" and action.attack_type == "melee" and action.action_cost == "action":
+                actions_by_reach[action.range_ft].append(action)
+        for reach, actions in sorted(actions_by_reach.items()):
             for index, (first, last) in enumerate(zip(path, path[1:])):
                 checks += 1
                 if checks > MAX_INTERSECTIONS:
@@ -82,31 +82,29 @@ def eligible_triggers(state, table, mover, path, *, enforce_cover=False):
                 if exit_point is None:
                     continue
                 t, point = exit_point
-                scene = _table_at(table, mover, point)
-                allowed = []
-                for action in actions:
-                    if action.range_ft != reach:
-                        continue
-                    try:
-                        validate_targets(actor, [mover], scene, action, "owner", enforce_cover=enforce_cover)
-                        allowed.append(action.action_id)
-                    except ActionCommandRejected:
-                        continue
-                if allowed:
-                    triggers.append(
-                        {
-                            "trigger_id": str(uuid.uuid4()),
-                            "attacker_id": actor.combatant_id,
-                            "action_ids": allowed,
-                            "attacker_position": list(token.position),
-                            "point": point,
-                            "route_order": index + t,
-                            "status": "pending",
-                        }
-                    )
-                    if len(triggers) > MAX_TRIGGERS:
-                        raise ValueError("Too many opportunity-attack triggers")
-                    break
+                if scene is None:
+                    scene = _copy_reaction_scene(table, mover)
+                reaction_table, moving_token = scene
+                moving_token.position = tuple(point)
+                try:
+                    # Attacks in this group share reach and single-target geometry.
+                    validate_targets(actor, [mover], reaction_table, actions[0], "owner", enforce_cover=enforce_cover)
+                except ActionCommandRejected:
+                    continue
+                triggers.append(
+                    {
+                        "trigger_id": str(uuid.uuid4()),
+                        "attacker_id": actor.combatant_id,
+                        "action_ids": [action.action_id for action in actions],
+                        "attacker_position": list(token.position),
+                        "point": point,
+                        "route_order": index + t,
+                        "status": "pending",
+                    }
+                )
+                if len(triggers) > MAX_TRIGGERS:
+                    raise ValueError("Too many opportunity-attack triggers")
+                break
     return sorted(triggers, key=lambda item: (item["route_order"], item["attacker_id"]))
 
 
@@ -187,11 +185,10 @@ async def settle_reaction(service, command, context, state, actor_id, move_undos
             attacker_token = table.find_entity_by_sprite_id(actor.entity_id)
             if attacker_token is None or list(attacker_token.position) != trigger["attacker_position"]:
                 return {"error": "Reacting token moved; pass or refresh this reaction"}
-            mover = service._get_combatant(state, pending["actor_id"])
             if command.action_id not in trigger["action_ids"] or command.manual:
                 return {"error": "Choose a melee action authorized by this trigger"}
-            table = context.table_lookup(state.table_id)
-            scene = await run_blocking(_table_at, table, mover, trigger["point"])
+            scene, moving_token = await run_blocking(_copy_reaction_scene, table, mover)
+            moving_token.position = tuple(trigger["point"])
             # Trigger verification authorizes timing, never client mechanics.
             result = apply_combat_action(
                 service,

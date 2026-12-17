@@ -24,7 +24,7 @@ function safe(value: unknown, depth = 0): boolean {
   return false;
 }
 function validAction(action: PlannedAction): boolean {
-  const strings = ['actor_id', 'table_id', 'target_id', 'action_id', 'spell_id', 'spell_name', 'item_id', 'damage_formula', 'damage_type', 'save_ability'];
+  const strings = ['actor_id', 'table_id', 'target_id', 'action_id', 'spell_id', 'spell_name', 'item_id', 'damage_formula', 'healing_formula', 'damage_type', 'save_ability'];
   const numbers = ['target_x', 'target_y', 'cost_ft', 'attack_bonus', 'range_ft', 'save_dc', 'spell_level'];
   const booleans = ['manual', 'save_half', 'requires_attack_roll', 'is_concentration'];
   const keys = ['id', 'label', 'action_type', 'sequence_index', 'target_ids', 'path', 'effect', 'attack_type', 'cost_type', ...strings, ...numbers, ...booleans];
@@ -37,7 +37,7 @@ function validAction(action: PlannedAction): boolean {
     && (action.target_ids === undefined || Array.isArray(action.target_ids) && action.target_ids.length <= 20 && action.target_ids.every(text))
     && (action.path === undefined || Array.isArray(action.path) && action.path.length >= 2 && action.path.length <= 1000
       && action.path.every(point => Array.isArray(point) && point.length === 2 && point.every(n => typeof n === 'number' && Number.isFinite(n))))
-    && (action.effect === undefined || ['attack_roll', 'saving_throw', 'automatic'].includes(action.effect))
+    && (action.effect === undefined || ['attack_roll', 'saving_throw', 'automatic', 'healing'].includes(action.effect))
     && (action.attack_type === undefined || ['melee', 'ranged'].includes(action.attack_type))
     && (action.cost_type === undefined || ['action', 'bonus_action', 'reaction', 'movement', 'free'].includes(action.cost_type)));
 }

@@ -7,6 +7,7 @@ import type { CombatCommandBatch } from '../../hooks/useCombatCommands';
 import { usePlanningStore } from '../../stores/planningStore';
 import { PlanRecoveryController } from '../planRecoveryController';
 import { PlanRecoveryJournal, type SavedPlan } from '../planRecoveryJournal';
+import { buildPlannedCombatCommands } from '../plannedCommand.service';
 
 const scope = { sessionCode: 'ROOM', userId: 1, sessionInstance: 'session:created' };
 const welcome = { session_code: 'ROOM', user_id: 1, role: 'player', operation_recovery: { session_instance: scope.sessionInstance } };
@@ -48,6 +49,25 @@ function receipt(control: ReturnType<typeof controller>, status: 'accepted' | 'a
 }
 
 describe('PlanRecoveryJournal', () => {
+  it('round-trips manual healing drafts and the exact submitted mechanics', () => {
+    const queue: SavedPlan['queue'] = [{ ...action, action_type: 'cast_spell', label: 'Mend', manual: true,
+      effect: 'healing', healing_formula: '2d4+3', spell_name: 'Mend', spell_level: 1,
+      target_ids: ['actor'] }];
+    const planned = buildPlannedCombatCommands(queue, { actorId: 'actor', tableId: 'table' });
+    expect(planned.ok).toBe(true);
+    if (!planned.ok) throw new Error(planned.error);
+    expect(planned.commands).toEqual([{
+      type: 'cast_spell', actor_id: 'actor', table_id: 'table', manual: true, effect: 'healing',
+      spell_name: 'Mend', spell_level: 1, healing_formula: '2d4+3', range_ft: 5, target_ids: ['actor'],
+    }]);
+    const record = { ...saved(true), queue, pending: {
+      sequenceId: 42, actionIds: ['a'], payload: { ...payload, commands: planned.commands },
+    } };
+    const journal = new PlanRecoveryJournal(scope, sessionStorage);
+    journal.write(record);
+    expect(journal.read()).toEqual(record);
+  });
+
   it('round-trips scoped drafts and isolates users and session instances', () => {
     const journal = new PlanRecoveryJournal(scope, sessionStorage); journal.write(saved());
     expect(journal.read()).toEqual(saved());

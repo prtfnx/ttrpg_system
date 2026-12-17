@@ -96,24 +96,30 @@ export function buildPlannedCombatCommands(
       if (!action.spell_name?.trim()) {
         return { ok: false, error: `${action.label} is missing a spell name.` };
       }
+      const healingFormula = action.healing_formula?.trim();
+      if (action.effect === 'healing' && !healingFormula) {
+        return { ok: false, error: `${action.label} is missing a healing formula.` };
+      }
       commands.push({
         type: 'cast_spell',
         manual: true,
         effect: action.effect,
-        save_half: action.save_half ?? true,
         range_ft: action.range_ft ?? 5,
         table_id: action.table_id || context.tableId || undefined,
         actor_id: actorId,
         spell_name: action.spell_name.trim(),
         spell_level: action.spell_level ?? 0,
         target_ids: action.target_ids ?? (action.target_id ? [action.target_id] : []),
-        damage_formula: action.damage_formula || '',
-        save_ability: action.save_ability || '',
-        save_dc: action.save_dc ?? 0,
-        damage_type: action.damage_type || 'fire',
-        requires_attack_roll: action.requires_attack_roll ?? false,
-        attack_bonus: action.attack_bonus ?? 0,
-        is_concentration: action.is_concentration ?? false,
+        ...(action.effect === 'healing' ? { healing_formula: healingFormula } : {
+          save_half: action.save_half ?? true,
+          damage_formula: action.damage_formula || '',
+          save_ability: action.save_ability || '',
+          save_dc: action.save_dc ?? 0,
+          damage_type: action.damage_type || 'fire',
+          requires_attack_roll: action.requires_attack_roll ?? false,
+          attack_bonus: action.attack_bonus ?? 0,
+          is_concentration: action.is_concentration ?? false,
+        }),
       });
       continue;
     }

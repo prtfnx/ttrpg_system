@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import type { CombatCommandBatch } from '../hooks/useCombatCommands';
+import type { CombatCommandBatch, CombatCommandPayload } from '../hooks/useCombatCommands';
 import { nextCombatSequenceId } from '../services/combatSequence';
 
 export type ActionType = 'move' | 'attack' | 'cast_spell' | 'use_item' | 'dodge' | 'dash' |
@@ -17,7 +17,7 @@ export interface PlannedAction {
   target_ids?: string[];
   action_id?: string;
   manual?: boolean;
-  effect?: 'attack_roll' | 'saving_throw' | 'automatic';
+  effect?: NonNullable<CombatCommandPayload['effect']>;
   save_half?: boolean;
   spell_id?: string;
   spell_name?: string;
@@ -28,6 +28,7 @@ export interface PlannedAction {
   path?: [number, number][];  // computed waypoints in pixel space
   attack_bonus?: number;
   damage_formula?: string;
+  healing_formula?: string;
   damage_type?: string;
   attack_type?: string;
   range_ft?: number;

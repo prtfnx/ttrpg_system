@@ -49,11 +49,12 @@ export interface SpellCommandInput {
   tableId?: string;
   spellName?: string;
   spellLevel?: number;
-  effect?: 'attack_roll' | 'saving_throw' | 'automatic';
+  effect?: NonNullable<CombatCommand['effect']>;
   saveHalf?: boolean;
   rangeFt?: number;
   targetIds: string[];
   damageFormula?: string;
+  healingFormula?: string;
   saveAbility?: string;
   saveDc?: number;
   damageType?: string;
@@ -163,20 +164,22 @@ export function useCombatCommands() {
       manual: true,
       table_id: input.tableId,
       effect: input.effect,
-      save_half: input.saveHalf ?? true,
       range_ft: input.rangeFt ?? 5,
       type: 'cast_spell',
       actor_id: input.actorId,
       spell_name: input.spellName,
       spell_level: input.spellLevel,
       target_ids: input.targetIds,
-      damage_formula: input.damageFormula || '',
-      save_ability: input.saveAbility || '',
-      save_dc: input.saveDc ?? 0,
-      damage_type: input.damageType || 'fire',
-      requires_attack_roll: input.requiresAttackRoll ?? false,
-      attack_bonus: input.attackBonus ?? 0,
-      is_concentration: input.isConcentration ?? false,
+      ...(input.effect === 'healing' ? { healing_formula: input.healingFormula } : {
+        save_half: input.saveHalf ?? true,
+        damage_formula: input.damageFormula || '',
+        save_ability: input.saveAbility || '',
+        save_dc: input.saveDc ?? 0,
+        damage_type: input.damageType || 'fire',
+        requires_attack_roll: input.requiresAttackRoll ?? false,
+        attack_bonus: input.attackBonus ?? 0,
+        is_concentration: input.isConcentration ?? false,
+      }),
     })
   ), [sendCommand]);
 

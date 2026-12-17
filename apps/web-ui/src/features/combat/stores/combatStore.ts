@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import type { AvailableCombatActionWire } from '@lib/websocket/combat.generated';
 import { getCurrentTurnCombatant } from '../services/combatTurnOrder';
 
 export interface ActiveCondition {
@@ -14,9 +15,10 @@ export interface AvailableCombatAction {
   name: string;
   kind: 'attack' | 'spell';
   action_cost?: 'action' | 'bonus_action';
-  effect: 'attack_roll' | 'saving_throw' | 'automatic';
-  damage_formula: string;
-  damage_type: string;
+  effect: AvailableCombatActionWire['effect'];
+  damage_formula: string | null;
+  damage_type: string | null;
+  healing_formula?: string | null;
   range_ft: number;
   attack_type: 'melee' | 'ranged';
   attack_bonus: number;

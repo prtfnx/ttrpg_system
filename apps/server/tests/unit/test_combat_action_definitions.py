@@ -60,3 +60,24 @@ def test_spell_bonus_and_save_dc_come_from_the_encounter_actor(effect):
 ])
 def test_incomplete_or_unsupported_actions_are_not_offered(changes):
     assert available_combat_actions(actor({'name': 'Bad', 'combat': definition(**changes)})) == []
+
+
+@pytest.mark.parametrize('changes', [
+    {'healing_formula': None}, {'healing_formula': '1000000000d8'},
+    {'kind': 'attack'}, {'damage_formula': '1d4'}, {'damage_type': 'radiant'},
+    {'requires_attack_roll': True}, {'save_ability': 'wisdom'}, {'is_concentration': True},
+])
+def test_incomplete_or_mixed_healing_definitions_are_not_offered(changes):
+    healing = {'kind': 'spell', 'effect': 'healing', 'range_ft': 30, 'healing_formula': '1d8+2', **changes}
+    assert available_combat_actions(actor({'name': 'Mend', 'combat': healing})) == []
+
+
+def test_healing_references_depend_on_the_formula_and_skip_attack_statistics():
+    healing = {'kind': 'spell', 'effect': 'healing', 'range_ft': 30, 'healing_formula': '1d8+2'}
+    source = actor({'name': 'Mend', 'combat': healing})
+    action = available_combat_actions(source)[0]
+    source.spell_attack_bonus = 10
+    source.spell_save_dc = 20
+    assert available_combat_actions(source)[0] == action
+    healing['healing_formula'] = '1d8+3'
+    assert find_combat_action(source, action.action_id) is None

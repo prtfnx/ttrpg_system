@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { createMessage, MessageType } from './message';
+import { createMessage, MessageType, parseMessage } from './message';
 import { OperationRecoveryJournal } from './operationRecovery';
 
 test('imports and validates messages under the server script CSP', async () => {
@@ -63,6 +63,15 @@ test('reconstructs exact request identity from native tab storage', () => {
     reconstructed.complete(original.message_id!);
     expect(first.entries()).toEqual([]);
   } finally { first.discardAll(); }
+});
+
+test('validates bounded healing formulas on the browser combat command wire', () => {
+  const command = { type: 'cast_spell', actor_id: 'caster', target_ids: ['caster'],
+    manual: true, effect: 'healing', healing_formula: '1d8+2' };
+  const message = { type: MessageType.COMBAT_COMMAND, data: { sequence_id: 1, commands: [command] } };
+  expect(parseMessage(JSON.stringify(message)).data).toEqual(message.data);
+  command.healing_formula = '1'.repeat(201);
+  expect(() => parseMessage(JSON.stringify(message))).toThrow('Invalid message');
 });
 
 test.each([

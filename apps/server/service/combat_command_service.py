@@ -8,13 +8,14 @@ from copy import deepcopy
 from dataclasses import dataclass, replace
 from dataclasses import field as dataclass_field
 from enum import Enum
-from typing import Any, Awaitable, Callable, Literal, Optional
+from typing import Any, Awaitable, Callable, Optional
 
 from core_table.combat import CombatAction, CombatState
 from core_table.dice import validate_dice_formula
 from core_table.session_rules import TURN_RESOURCE_LIMIT_FIELDS, SessionRules, is_turn_resource_count
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
 from service.combat_action_commands import apply_combat_action
+from service.combat_actions import ActionEffect
 from service.combat_environment import CombatEnvironmentDraft
 from service.combat_movement import CombatMovementDraft
 from service.combat_persistence_service import CombatCommitOutcomeUnknown, CombatJournalEntry, CombatPersistenceService
@@ -128,9 +129,10 @@ class CombatCommand(BaseModel):
     attack_bonus: int = 0
     action_id: str | None = Field(default=None, min_length=1, max_length=96)
     manual: bool = False
-    effect: Literal['attack_roll', 'saving_throw', 'automatic'] | None = None
+    effect: ActionEffect | None = None
     save_half: bool = True
     damage_formula: str = "1d4"
+    healing_formula: str | None = Field(default=None, min_length=1, max_length=200)
     damage_type: str = "bludgeoning"
     attack_type: str = "melee"
     range_ft: float = 5.0
@@ -160,9 +162,9 @@ class CombatCommand(BaseModel):
     trigger_id: str | None = Field(default=None, min_length=1, max_length=96)
     movement_id: str | None = Field(default=None, min_length=1, max_length=96)
 
-    @field_validator('damage_formula')
+    @field_validator('damage_formula', 'healing_formula')
     @classmethod
-    def _validate_damage_formula(cls, value: str) -> str:
+    def _validate_dice_formula(cls, value: str | None) -> str | None:
         if value:
             validate_dice_formula(value)
         return value
@@ -210,6 +212,8 @@ class CombatCommandEnvelope(BaseModel):
     def receipt_payload(self) -> dict[str, Any]:
         payload = self.model_dump(mode='json')
         for command in payload['commands']:
+            if command['healing_formula'] is None:
+                command.pop('healing_formula')
             if command['override_type'] != DMOverrideType.SET_REACTION_FACTION.value:
                 # Keep older commands comparable to receipts created before factions.
                 command.pop('reaction_faction')

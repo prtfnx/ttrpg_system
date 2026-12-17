@@ -41,9 +41,10 @@ export type CombatCommand = {
   "attack_bonus"?: number;
   "action_id"?: string | null;
   "manual"?: boolean;
-  "effect"?: "attack_roll" | "saving_throw" | "automatic" | null;
+  "effect"?: "attack_roll" | "saving_throw" | "automatic" | "healing" | null;
   "save_half"?: boolean;
   "damage_formula"?: string;
+  "healing_formula"?: string | null;
   "damage_type"?: string;
   "attack_type"?: string;
   "range_ft"?: number;
@@ -149,9 +150,9 @@ export type AvailableCombatActionWire = {
   "schema_version": 1;
   "name": string;
   "kind": "attack" | "spell";
-  "effect": "attack_roll" | "saving_throw" | "automatic";
-  "damage_formula": string;
-  "damage_type": "acid" | "bludgeoning" | "cold" | "fire" | "force" | "lightning" | "necrotic" | "piercing" | "poison" | "psychic" | "radiant" | "slashing" | "thunder";
+  "effect": "attack_roll" | "saving_throw" | "automatic" | "healing";
+  "damage_formula": string | null;
+  "damage_type": "acid" | "bludgeoning" | "cold" | "fire" | "force" | "lightning" | "necrotic" | "piercing" | "poison" | "psychic" | "radiant" | "slashing" | "thunder" | null;
   "range_ft": number;
   "attack_type": "melee" | "ranged";
   "attack_bonus": number;
@@ -162,6 +163,7 @@ export type AvailableCombatActionWire = {
   "is_concentration": boolean;
   "max_targets": number;
   "action_cost"?: "action" | "bonus_action";
+  "healing_formula"?: string | null;
   "action_id": string;
 };
 

@@ -12,6 +12,7 @@ DamageType = Literal[
     'piercing', 'poison', 'psychic', 'radiant', 'slashing', 'thunder',
 ]
 Ability = Literal['strength', 'dexterity', 'constitution', 'intelligence', 'wisdom', 'charisma']
+ActionEffect = Literal['attack_roll', 'saving_throw', 'automatic', 'healing']
 
 
 class CombatActionDefinition(BaseModel):
@@ -20,9 +21,9 @@ class CombatActionDefinition(BaseModel):
     schema_version: Literal[1] = 1
     name: str = Field(min_length=1, max_length=120)
     kind: Literal['attack', 'spell']
-    effect: Literal['attack_roll', 'saving_throw', 'automatic']
-    damage_formula: str = Field(min_length=1, max_length=200)
-    damage_type: DamageType
+    effect: ActionEffect
+    damage_formula: str | None = Field(default=None, min_length=1, max_length=200)
+    damage_type: DamageType | None = None
     range_ft: float = Field(gt=0, le=100_000)
     attack_type: Literal['melee', 'ranged'] = 'melee'
     attack_bonus: int = Field(default=0, ge=-100, le=100)
@@ -33,11 +34,13 @@ class CombatActionDefinition(BaseModel):
     is_concentration: bool = False
     max_targets: int = Field(default=1, ge=1, le=20)
     action_cost: Literal['action', 'bonus_action'] = 'action'
+    healing_formula: str | None = Field(default=None, min_length=1, max_length=200)
 
-    @field_validator('damage_formula')
+    @field_validator('damage_formula', 'healing_formula')
     @classmethod
-    def valid_dice(cls, value: str) -> str:
-        validate_dice_formula(value)
+    def valid_dice(cls, value: str | None) -> str | None:
+        if value is not None:
+            validate_dice_formula(value)
         return value
 
     @field_validator('name')
@@ -49,6 +52,12 @@ class CombatActionDefinition(BaseModel):
 
     @model_validator(mode='after')
     def consistent_effect(self):
+        if self.effect == 'healing':
+            if (self.kind != 'spell' or self.healing_formula is None or self.damage_formula is not None
+                    or self.damage_type is not None or self.attack_bonus or self.save_dc or self.is_concentration):
+                raise ValueError('Healing requires a spell with a healing formula and no damage or concentration')
+        elif self.healing_formula is not None or self.damage_formula is None or self.damage_type is None:
+            raise ValueError('Damage effects require a damage formula and type')
         if self.kind == 'attack' and (
             self.effect != 'attack_roll' or self.spell_level or self.max_targets != 1
             or self.is_concentration or self.save_ability is not None or self.save_half
@@ -65,11 +74,16 @@ class CombatActionDefinition(BaseModel):
         # Include resolved actor spell statistics; a reference cannot silently
         # change mechanics when its source changes.
         # Preserve the identity of saved plans for ordinary actions.
-        excluded = {'action_cost'} if self.action_cost == 'action' else None
+        excluded = set()
+        if self.action_cost == 'action':
+            excluded.add('action_cost')
+        if self.healing_formula is None:
+            excluded.add('healing_formula')
         return 'action_' + sha256(self.model_dump_json(exclude=excluded).encode()).hexdigest()[:24]
 
     def to_public(self) -> dict:
-        return {'action_id': self.action_id, **self.model_dump(mode='json')}
+        excluded = {'healing_formula'} if self.healing_formula is None else None
+        return {'action_id': self.action_id, **self.model_dump(mode='json', exclude=excluded)}
 
 
 def available_combat_actions(actor: Combatant) -> list[CombatActionDefinition]:
@@ -84,7 +98,7 @@ def available_combat_actions(actor: Combatant) -> list[CombatActionDefinition]:
         try:
             action = CombatActionDefinition.model_validate({**structured, 'name': raw.get('name'),
                                                             'action_cost': raw.get('action_cost', 'action')})
-            if action.kind == 'spell':
+            if action.kind == 'spell' and action.effect != 'healing':
                 # The encounter's actor, never client input, owns spell bonuses.
                 resolved = action.model_dump()
                 resolved['attack_bonus'] = actor.spell_attack_bonus

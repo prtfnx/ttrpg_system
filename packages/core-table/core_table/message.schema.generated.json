@@ -3329,7 +3329,8 @@
               "enum": [
                 "attack_roll",
                 "saving_throw",
-                "automatic"
+                "automatic",
+                "healing"
               ],
               "type": "string"
             },
@@ -3349,6 +3350,20 @@
           "default": "1d4",
           "title": "Damage Formula",
           "type": "string"
+        },
+        "healing_formula": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Healing Formula"
         },
         "damage_type": {
           "default": "bludgeoning",
@@ -3869,35 +3884,52 @@
           "enum": [
             "attack_roll",
             "saving_throw",
-            "automatic"
+            "automatic",
+            "healing"
           ],
           "title": "Effect",
           "type": "string"
         },
         "damage_formula": {
-          "maxLength": 200,
-          "minLength": 1,
-          "title": "Damage Formula",
-          "type": "string"
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Damage Formula"
         },
         "damage_type": {
-          "enum": [
-            "acid",
-            "bludgeoning",
-            "cold",
-            "fire",
-            "force",
-            "lightning",
-            "necrotic",
-            "piercing",
-            "poison",
-            "psychic",
-            "radiant",
-            "slashing",
-            "thunder"
+          "anyOf": [
+            {
+              "enum": [
+                "acid",
+                "bludgeoning",
+                "cold",
+                "fire",
+                "force",
+                "lightning",
+                "necrotic",
+                "piercing",
+                "poison",
+                "psychic",
+                "radiant",
+                "slashing",
+                "thunder"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
           ],
-          "title": "Damage Type",
-          "type": "string"
+          "default": null,
+          "title": "Damage Type"
         },
         "range_ft": {
           "exclusiveMinimum": 0,
@@ -3980,6 +4012,20 @@
           ],
           "title": "Action Cost",
           "type": "string"
+        },
+        "healing_formula": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Healing Formula"
         },
         "action_id": {
           "type": "string",

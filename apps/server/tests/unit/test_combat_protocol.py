@@ -6,7 +6,7 @@ validation, and correct MessageType in responses.
 import json
 import threading
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock, Mock, patch
 
 import pytest
 from core_table.combat import Combatant
@@ -21,6 +21,7 @@ from service.combat_actions import available_combat_actions
 from service.combat_command_service import CombatCommandService
 from service.combat_engine import CombatEngine
 from service.combat_persistence_service import PersistedCombatCommand
+from service.combat_state_presenter import CombatStatePresenter
 from service.combatant_factory import CombatantFactory, CombatantSourceError
 from service.protocol.combat import _CombatMixin
 
@@ -346,6 +347,101 @@ class TestCombatCommand:
             'cast_spell': {'type': 'cast_spell', 'actor_id': actor.combatant_id,
                            'target_ids': [target.combatant_id], 'action_id': actions['spell']},
         })
+
+    @pytest.fixture
+    def healing_command(self, action_scene):
+        scene = action_scene
+        scene.actor.actor_actions.append({
+            'name': 'Mend', 'action_cost': 'bonus_action',
+            'combat': {'kind': 'spell', 'effect': 'healing', 'healing_formula': '1d8+2',
+                       'spell_level': 1, 'range_ft': 5, 'max_targets': 2},
+        })
+        scene.actor.spell_slots = {1: 1}
+        scene.actor.spell_attack_bonus = 7
+        scene.actor.spell_save_dc = 15
+        scene.actor.hp = 18
+        scene.target.is_npc = False
+        scene.target.hp = 0
+        scene.target.death_save_failures = 2
+        action = next(action for action in available_combat_actions(scene.actor) if action.effect == 'healing')
+        return {
+            'type': 'cast_spell', 'actor_id': scene.actor.combatant_id, 'action_id': action.action_id,
+            'target_ids': [scene.actor.combatant_id, scene.target.combatant_id],
+        }
+
+    async def test_saved_healing_caps_hp_revives_dying_target_and_spends_bonus_action(
+        self, action_scene, healing_command, monkeypatch,
+    ):
+        scene = action_scene
+        scene.actor.concentration_spell = 'Blessing'
+        roll = Mock(wraps=DiceEngine.roll)
+        monkeypatch.setattr(DiceEngine, 'roll', roll)
+        request = Message(MessageType.COMBAT_COMMAND, {'sequence_id': 70, 'commands': [healing_command]})
+
+        response = await scene.proto.handle_combat_command(request, 'c1')
+
+        assert response.type == MessageType.ACTION_RESULT, response.data.get('reason')
+        roll.assert_called_once_with('1d8+2')
+        assert Message.from_dict(response.to_dict())
+        result = response.data['applied'][0]['result']
+        assert {item['target_id']: item['healed'] for item in result['healing_results']} == {
+            scene.actor.combatant_id: 2, scene.target.combatant_id: 6,
+        }
+        assert scene.actor.hp == 20 and scene.target.hp == 6
+        assert scene.target.death_save_failures == 0
+        assert scene.actor.actions_remaining == 1 and scene.actor.bonus_actions_remaining == 0
+        assert scene.actor.spell_slots == {1: 0}
+        assert scene.actor.concentration_spell == 'Blessing'
+
+    @pytest.mark.parametrize('failure,reason', [
+        ('forged', 'mechanics are resolved by the server'),
+        ('defeated', 'Target is unavailable'),
+        ('blocked', 'line of sight'),
+        ('no-slot', 'No level-1 spell slots'),
+    ])
+    async def test_invalid_healing_preserves_hp_and_resources(self, action_scene, healing_command, failure, reason):
+        scene = action_scene
+        if failure == 'forged':
+            healing_command['healing_formula'] = '99'
+        elif failure == 'defeated':
+            scene.target.is_defeated = True
+        elif failure == 'blocked':
+            scene.table.walls['wall'] = SimpleNamespace(blocks_sight=True, is_door=False,
+                                                        x1=120, y1=0, x2=120, y2=200)
+        else:
+            scene.actor.spell_slots[1] = 0
+        before = CombatEngine.get_state('TST').to_dict()
+
+        response = await scene.proto.handle_combat_command(Message(MessageType.COMBAT_COMMAND, {
+            'sequence_id': 71, 'commands': [healing_command],
+        }), 'c1')
+
+        assert response.type == MessageType.ACTION_REJECTED
+        assert reason in response.data['reason']
+        assert CombatEngine.get_state('TST').to_dict() == before
+
+    async def test_manual_healing_requires_dm_and_does_not_expose_hidden_npc_hp(self, action_scene):
+        scene = action_scene
+        scene.target.is_npc = True
+        scene.target.hp = 19
+        command = {
+            'type': 'cast_spell', 'actor_id': scene.actor.combatant_id,
+            'target_ids': [scene.target.combatant_id], 'manual': True, 'effect': 'healing',
+            'spell_name': 'Mend', 'spell_level': 0, 'healing_formula': '6',
+        }
+        request = Message(MessageType.COMBAT_COMMAND, {'sequence_id': 72, 'commands': [command]})
+        denied = await scene.proto.handle_combat_command(request, 'c1')
+        assert denied.type == MessageType.ACTION_REJECTED and 'requires a DM' in denied.data['reason']
+
+        response = await scene.proto.handle_combat_command(request, 'dm')
+        assert response.type == MessageType.ACTION_RESULT, response.data.get('reason')
+        assert response.data['applied'][0]['result']['healing_results'] == [
+            {'target_id': scene.target.combatant_id, 'healed': 1},
+        ]
+        state = CombatEngine.get_state('TST')
+        public = CombatStatePresenter.message_for_client(state, 'player', 1, response.data)
+        assert public['applied'][0]['result']['healing_results'] == []
+        assert 'healing_done' not in public['combat']['action_log'][-1]
 
     @pytest.mark.parametrize('kind', ['attack', 'cast_spell'])
     async def test_range_setting_only_disables_the_distance_check(self, action_scene, kind):

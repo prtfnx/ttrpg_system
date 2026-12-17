@@ -11,11 +11,11 @@ from service.combat_actions import CombatActionDefinition, find_combat_action
 from service.combat_geometry import combat_token_position, feet_per_pixel, has_clear_sight
 from utils.roles import is_dm
 
-MECHANICAL_FIELDS = frozenset({
-    'attack_bonus', 'damage_formula', 'damage_type', 'attack_type', 'range_ft',
-    'spell_name', 'spell_level', 'save_ability', 'save_dc', 'requires_attack_roll',
-    'is_concentration', 'effect', 'save_half',
+DAMAGE_MECHANICS = frozenset({
+    'attack_bonus', 'damage_formula', 'damage_type', 'attack_type',
+    'save_ability', 'save_dc', 'requires_attack_roll', 'is_concentration', 'save_half',
 })
+MECHANICAL_FIELDS = DAMAGE_MECHANICS | {'range_ft', 'spell_name', 'spell_level', 'effect', 'healing_formula'}
 
 
 class ActionCommandRejected(ValueError):
@@ -36,19 +36,27 @@ def resolve_definition(command, actor, role):
     effect = command.effect or ('attack_roll' if kind == 'attack' or command.requires_attack_roll
                                 else 'saving_throw' if command.save_ability else None)
     if effect is None:
-        raise ActionCommandRejected('Manual damage spells require an explicit supported effect')
+        raise ActionCommandRejected('Manual spells require an explicit supported effect')
     if effect == 'saving_throw' and command.save_dc <= 0:
         raise ActionCommandRejected('Saving throws require a positive difficulty class')
     try:
-        return CombatActionDefinition.model_validate({
+        definition = {
             'name': command.spell_name or 'Manual attack', 'kind': kind, 'effect': effect,
-            'damage_formula': command.damage_formula, 'damage_type': command.damage_type,
-            'range_ft': command.range_ft, 'attack_bonus': command.attack_bonus,
-            'attack_type': command.attack_type, 'spell_level': command.spell_level if kind == 'spell' else 0,
-            'save_ability': command.save_ability or None, 'save_dc': command.save_dc,
-            'save_half': command.save_half if effect == 'saving_throw' else False,
-            'is_concentration': command.is_concentration, 'max_targets': 20 if kind == 'spell' else 1,
-        })
+            'range_ft': command.range_ft, 'spell_level': command.spell_level if kind == 'spell' else 0,
+            'max_targets': 20 if kind == 'spell' else 1, 'healing_formula': command.healing_formula,
+        }
+        if effect == 'healing':
+            if DAMAGE_MECHANICS.intersection(command.model_fields_set):
+                raise ActionCommandRejected('Manual healing requires only healing mechanics')
+        else:
+            definition.update(
+                damage_formula=command.damage_formula, damage_type=command.damage_type,
+                attack_bonus=command.attack_bonus, attack_type=command.attack_type,
+                save_ability=command.save_ability or None, save_dc=command.save_dc,
+                save_half=command.save_half if effect == 'saving_throw' else False,
+                is_concentration=command.is_concentration,
+            )
+        return CombatActionDefinition.model_validate(definition)
     except ValidationError as exc:
         raise ActionCommandRejected('Manual action mechanics are invalid') from exc
 
@@ -75,6 +83,8 @@ def validate_targets(actor, targets, table, action, role, *, enforce_range=True,
             raise ActionCommandRejected('Combat token geometry is unavailable')
         if enforce_range and math.dist(start, end) * scale > action.range_ft + 1e-6:
             raise ActionCommandRejected('Target is outside the action range')
+        if actor is target and action.effect == 'healing':
+            continue
         if not has_clear_sight(table, start, end, actor.entity_id):
             raise ActionCommandRejected('Action line of sight is blocked')
         if enforce_cover and AttackResolver.resolve_cover(start, end, table) == 'full':
@@ -118,12 +128,14 @@ def apply_combat_action(service, command, context, state, actor_id):
     if spell:
         return service._engine.execute_spell(
             context.session_code, caster_id=actor_id, spell_name=action.name, spell_level=action.spell_level,
-            target_ids=[target.combatant_id for target in targets], damage_formula=action.damage_formula,
-            save_ability=action.save_ability or '', save_dc=action.save_dc, damage_type=action.damage_type,
+            target_ids=[target.combatant_id for target in targets], damage_formula=action.damage_formula or '',
+            save_ability=action.save_ability or '', save_dc=action.save_dc,
+            damage_type=action.damage_type or 'bludgeoning', healing_formula=action.healing_formula,
             requires_attack_roll=action.effect == 'attack_roll', attack_bonus=action.attack_bonus,
             is_concentration=action.is_concentration, effect=action.effect, save_half=action.save_half, table=table,
             attack_type=action.attack_type, rules=rules, action_cost=action_cost,
         )
+    assert action.damage_formula is not None and action.damage_type is not None
     if not opportunity:
         return service._engine.execute_attack(
             context.session_code, attacker_id=actor_id, target_id=targets[0].combatant_id,

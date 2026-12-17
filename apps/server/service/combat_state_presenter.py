@@ -221,6 +221,10 @@ class CombatStatePresenter:
             sanitized.pop('state_before', None)
             sanitized.pop('is_dm_override', None)
             targets = sanitized.get('target_ids', [])
+            if sanitized.get('action_type') == 'spell' and any(
+                visible_combatants.get(str(target), {}).get('hp') is None for target in targets
+            ):
+                sanitized.pop('healing_done', None)
             if any(str(target) not in visible_combatants for target in targets) or (
                 not show_npc_conditions and any(
                     visible_combatants.get(str(subject), {}).get('is_npc') for subject in [actor_id, *targets]
@@ -305,6 +309,11 @@ class CombatStatePresenter:
         elif action_type == 'cast_spell':
             # Older spell results do not associate concentration effects with a target.
             subject_id = None
+            if 'healing_results' in result:
+                result['healing_results'] = [
+                    entry for entry in result['healing_results']
+                    if visible_combatants.get(str(entry['target_id']), {}).get('hp') is not None
+                ]
         else:
             subject_id = result.get('combatant_id', actor_id)
         subject = visible_combatants.get(str(subject_id), {})

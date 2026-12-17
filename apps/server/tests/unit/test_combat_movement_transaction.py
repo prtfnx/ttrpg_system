@@ -125,15 +125,46 @@ async def test_faction_edit_is_private_and_round_trips_through_the_encounter_jou
         assert json.loads(row.command_payload_json)['commands'][0]['reaction_faction'] is None
 
 
-async def test_existing_command_receipts_keep_their_identity_after_factions_are_added(game):
+async def test_existing_command_receipts_omit_unused_mechanics_extensions(game):
     command = {'type': 'dm_override', 'actor_id': 'hero', 'override_type': 'set_hp', 'value': 12}
     response = await game.command([command])
     assert response.type == MessageType.ACTION_RESULT
     with game.factory() as db:
         row = db.query(models.CombatActionJournal).filter_by(sequence_id=2).one()
-        assert 'reaction_faction' not in json.loads(row.command_payload_json)['commands'][0]
+        persisted = json.loads(row.command_payload_json)['commands'][0]
+        assert 'reaction_faction' not in persisted
+        assert 'healing_formula' not in persisted
     retry = await game.command([command])
     assert retry.type == MessageType.ACTION_RESULT and retry.data['duplicate']
+
+
+async def test_healing_is_atomic_and_replay_keeps_its_committed_amount(game):
+    hurt = {'type': 'dm_override', 'actor_id': 'hero', 'override_type': 'set_hp', 'value': 12}
+    assert (await game.command([hurt])).type == MessageType.ACTION_RESULT
+    state = CombatEngine.get_state(game.code)
+    assert state is not None
+    before = state.to_dict()
+    heal = {'type': 'cast_spell', 'actor_id': 'hero', 'manual': True, 'effect': 'healing',
+            'spell_level': 0, 'spell_name': 'Mend', 'healing_formula': '1d4', 'target_ids': ['hero']}
+    rejected = await game.command([heal, game.attack(target_id='missing')], sequence=3)
+    assert rejected.type == MessageType.ACTION_REJECTED
+    assert CombatEngine.get_state(game.code).to_dict() == before
+
+    accepted = await game.command([heal], sequence=4)
+    assert accepted.type == MessageType.ACTION_RESULT
+    CombatEngine._active.pop(game.code)
+    restored = CombatEngine.restore(game.code)
+    assert restored is not None
+    hero = next(actor for actor in restored.combatants if actor.entity_id == 'hero')
+    assert hero.hp == 15 and hero.actions_remaining == 0
+    assert restored.action_log[-1].healing_done == 3
+
+    replay = await game.command([heal], sequence=4)
+    assert replay.type == MessageType.ACTION_RESULT and replay.data['duplicate']
+    assert replay.data['applied'] == accepted.data['applied']
+    wrong_formula = await game.command([{**heal, 'healing_formula': '1d8'}], sequence=4)
+    assert wrong_formula.type == MessageType.ACTION_REJECTED
+    assert hero.hp == 15
 
 
 @pytest.mark.parametrize("mixed_batch", [False, True])

@@ -812,6 +812,8 @@ class CombatEngine:
         table=None,
         rules: SessionRules | None = None,
         action_cost: ActionCost = ActionCost.ACTION,
+        *,
+        healing_formula: str | None = None,
     ) -> dict:
         state = cls._active.get(session_id)
         if not state:
@@ -823,6 +825,8 @@ class CombatEngine:
             return {'error': f'No {action_cost.value.replace("_", " ")} remaining'}
 
         targets = [x for x in state.combatants if x.combatant_id in target_ids]
+        if effect == 'healing' and len(targets) != len(target_ids):
+            return {'error': 'Healing targets must exist and be distinct'}
         rules = rules or SessionRules(session_id=session_id, critical_hit_rule=state.settings.critical_hit_rule)
         resolver = SpellResolver(rules)
         result = resolver.resolve_spell(
@@ -831,7 +835,7 @@ class CombatEngine:
             save_dc=save_dc, damage_type=damage_type,
             requires_attack_roll=requires_attack_roll, attack_bonus=attack_bonus,
             effect=effect, save_half=save_half, is_concentration=is_concentration, table=table, combat=state,
-            attack_type=attack_type,
+            attack_type=attack_type, healing_formula=healing_formula,
         )
 
         if not result.success:
@@ -848,6 +852,14 @@ class CombatEngine:
                 conc = cls.apply_damage(session_id, dr['target_id'], dr['damage'], damage_type)
                 conc_results.append(conc)
 
+        healing_results = []
+        if result.healing_amount is not None:
+            for target in targets:
+                previous_hp = target.hp
+                if result.healing_amount > 0:
+                    cls.apply_healing(session_id, target.combatant_id, result.healing_amount)
+                healing_results.append({'target_id': target.combatant_id, 'healed': target.hp - previous_hp})
+
         action = CombatAction(
             action_id=str(uuid.uuid4()),
             combat_id=state.combat_id,
@@ -857,6 +869,8 @@ class CombatEngine:
             action_type='spell',
             action_cost=action_cost.value,
             outcome=spell_name,
+            target_ids=[entry['target_id'] for entry in healing_results],
+            healing_done=sum(entry['healed'] for entry in healing_results),
             timestamp=time.time(),
         )
         state.action_log.append(action)
@@ -867,6 +881,7 @@ class CombatEngine:
             'targets_hit': result.targets_hit,
             'damage_results': result.damage_results,
             'concentration_effects': conc_results,
+            **({'healing_results': healing_results} if result.healing_amount is not None else {}),
         }
 
     @classmethod

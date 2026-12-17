@@ -19,6 +19,7 @@ class SpellResult:
     save_results: list[SaveResult] = field(default_factory=list)
     concentration_dropped: Optional[str] = None
     reason: str = ""
+    healing_amount: int | None = None
 
 
 class SpellResolver:
@@ -45,18 +46,31 @@ class SpellResolver:
         is_concentration: bool = False,
         table=None,
         combat=None,
+        healing_formula: str | None = None,
     ) -> SpellResult:
         if damage_formula:
             validate_dice_formula(damage_formula)
-        if effect is not None and effect not in {'attack_roll', 'saving_throw', 'automatic'}:
+        if effect is not None and effect not in {'attack_roll', 'saving_throw', 'automatic', 'healing'}:
             return SpellResult(success=False, reason='Unsupported spell effect')
+        if effect == 'healing':
+            if healing_formula is None or damage_formula or is_concentration:
+                return SpellResult(success=False, reason='Invalid healing mechanics')
+            validate_dice_formula(healing_formula)
+            if not targets or any(target.is_defeated for target in targets):
+                return SpellResult(success=False, reason='Healing requires living targets')
         result = SpellResult(success=True)
         if spell_level > 0 and self.rules.enforce_spell_slots is not False:
             available = caster.spell_slots.get(spell_level, 0)
             if available <= 0:
                 return SpellResult(success=False, reason=f"No level-{spell_level} spell slots remaining")
-            caster.spell_slots[spell_level] = available - 1
             result.slot_used = spell_level
+
+        if effect == 'healing' and healing_formula is not None:
+            result.healing_amount = max(0, DiceEngine.roll(healing_formula).total)
+        if result.slot_used:
+            caster.spell_slots[spell_level] -= 1
+        if result.healing_amount is not None:
+            return result
 
         # Drop concentration if replacing
         if is_concentration and caster.concentration_spell and caster.concentration_spell != spell_name:

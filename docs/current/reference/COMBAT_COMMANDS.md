@@ -434,12 +434,14 @@ the shared `test_dice.py` regressions cover both the protocol and engine limits.
 `service/combat_actions.py` accepts explicit executable definitions in an
 encounter actor's saved `actor_actions` entries. Each entry has a name and a
 `combat` object with `schema_version: 1`, `kind` (`attack` or `spell`), `effect`
-(`attack_roll`, `saving_throw`, or `automatic`), bounded `damage_formula`,
-`damage_type` and positive `range_ft`. Weapon attacks use one target and their
-stored `attack_bonus`; spells derive attack bonus and save DC from the encounter
-actor. A saving-throw definition also requires a full ability name and may set
-`save_half`. Spell level, concentration and a bounded target limit are explicit
-metadata. Structured attacks and spells can spend a regular action or a bonus action.
+(`attack_roll`, `saving_throw`, `automatic`, or `healing`), and positive
+`range_ft`. Damage effects require a bounded `damage_formula` and
+`damage_type`. Weapon attacks use one target and their stored `attack_bonus`.
+Spells that use attack rolls or saves derive the corresponding statistics from
+the encounter actor. A saving-throw definition requires a full ability name and
+may set `save_half`. Spell level, concentration and a bounded target limit are
+explicit metadata. Structured attacks and spells can spend a regular action or
+a bonus action.
 
 Definitions receive a content-derived `action_id` covering their resolved
 mechanics. Unsupported/descriptive compendium entries remain for DM manual
@@ -511,14 +513,39 @@ that entry in `actor_actions`. For example:
 }
 ```
 
-This phase supports damage actions, fixed spell levels, and a bounded list of
-explicit targets. It does not infer areas, upcasting, healing, conditions,
-summons, or descriptive spell effects. Unsupported automation is unavailable
-without spending resources. DMs resolve those effects using the existing typed
-DM Overrides. The action panel also offers an explicit **Manual damage (DM)**
-mode: manual commands set `manual: true`, supply bounded mechanics, and require
-an explicit spell effect. Non-DMs cannot use manual commands. A manual damage
-spell rolls automatic damage; it does not implement the named spell's rules.
+A saved healing spell uses a `healing_formula` in its `combat` object.
+Omit damage, attack-roll, saving-throw, and concentration settings.
+
+```json
+{
+  "name": "Mend",
+  "action_cost": "bonus_action",
+  "combat": {
+    "schema_version": 1,
+    "kind": "spell",
+    "effect": "healing",
+    "spell_level": 1,
+    "healing_formula": "1d8+2",
+    "range_ft": 30,
+    "max_targets": 2
+  }
+}
+```
+
+The caster can select themself or other eligible combatants, including a
+combatant at zero HP who has yet to be defeated. Healing uses the same target,
+range, sight, and cover checks as other spells. Self-healing needs no sightline.
+The server rolls once and applies that amount to each target, capped at their
+maximum HP. A full-health target gains zero HP. Restoring positive HP clears
+death saves. The cast spends the configured action or bonus action and the
+listed spell slot when slot enforcement is enabled. Non-DM result views show
+exact healing amounts only for recipients whose exact HP is visible.
+
+The **Manual resolution (DM)** control supports automatic damage and healing.
+A manual healing command sets `manual: true` and `effect: healing` and supplies
+`healing_formula`, `spell_name`, `spell_level`, `range_ft`, and `target_ids`.
+Manual spells spend a regular action. Use typed DM Overrides for effects such
+as conditions, summons, or other effects outside these fixed-level casts.
 Opportunity attacks use durable server-owned triggers. Eligible controllers
 and DMs receive a private prompt and resolve it using `trigger_id`, `actor_id`,
 `target_id`, `use_reaction` and an authorized melee `action_id`. Outside an

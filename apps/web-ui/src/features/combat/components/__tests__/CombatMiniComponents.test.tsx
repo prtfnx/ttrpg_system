@@ -387,6 +387,45 @@ describe('ActionPanel', () => {
     );
   });
 
+  it('casts a saved heal on the caster by reference after explicit selection', () => {
+    const caster = makeCombatant({ combatant_id: 'caster', name: 'Ada', hp: 9, spell_slots: { 1: 1 },
+      available_actions: [{ ...bolt, name: 'Mend', action_id: 'mend', effect: 'healing',
+        healing_formula: '1d8+2', damage_formula: null, damage_type: null }] });
+    const dying = makeCombatant({ combatant_id: 'dying', name: 'Borin', hp: 0 });
+    const defeated = makeCombatant({ combatant_id: 'dead', name: 'Cora', hp: 0, is_defeated: true });
+    useCombatStore.setState({ combat: { ...baseCombat, combatants: [caster, dying, defeated] } });
+    render(<ActionPanel />);
+
+    const cast = screen.getByRole('button', { name: 'Cast Spell' });
+    const picker = within(screen.getByRole('combobox', { name: 'Healing target' }));
+    expect(cast).toBeDisabled();
+    expect(picker.getByRole('option', { name: 'Borin' })).toBeVisible();
+    expect(picker.queryByRole('option', { name: 'Cora' })).toBeNull();
+    fireEvent.change(screen.getByLabelText('Healing target'), { target: { value: 'caster' } });
+    fireEvent.click(cast);
+
+    expect(mockOptionalProtocol.sendMessage.mock.calls[0]?.[0]?.data.commands).toEqual([{
+      type: 'cast_spell', actor_id: 'caster', table_id: 'table1', action_id: 'mend', target_ids: ['caster'],
+    }]);
+  });
+
+  it('sends only the healing mechanics when a DM selects manual healing', () => {
+    useGameStore.setState({ sessionRole: 'owner' });
+    const caster = makeCombatant({ combatant_id: 'caster', available_actions: [], spell_slots: { 1: 1 } });
+    useCombatStore.setState({ combat: { ...baseCombat, combatants: [caster] } });
+    render(<ActionPanel />);
+    fireEvent.click(screen.getByLabelText('Manual resolution (DM)'));
+    fireEvent.change(screen.getByLabelText('Manual effect'), { target: { value: 'healing' } });
+    fireEvent.change(screen.getByLabelText('Healing formula'), { target: { value: '2d4+3' } });
+    fireEvent.change(screen.getByLabelText('Healing target'), { target: { value: 'caster' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Cast Spell' }));
+
+    expect(mockOptionalProtocol.sendMessage.mock.calls[0]?.[0]?.data.commands).toEqual([{
+      type: 'cast_spell', actor_id: 'caster', table_id: 'table1', manual: true, effect: 'healing',
+      spell_name: 'Manual healing', spell_level: 1, healing_formula: '2d4+3', range_ft: 5, target_ids: ['caster'],
+    }]);
+  });
+
   it.each([false, true])('respects the spell target limit and submits the chosen IDs with planning=%s', planning => {
     const caster = makeCombatant({ combatant_id: 'caster', spell_slots: { 1: 1 },
       available_actions: [{ ...bolt, action_id: 'multi', max_targets: 2 }] });
@@ -515,7 +554,7 @@ describe('ActionPanel', () => {
     const target = makeCombatant({ combatant_id: 'target' });
     useCombatStore.setState({ combat: { ...baseCombat, combatants: [actor, target] } });
     render(<ActionPanel />);
-    fireEvent.click(screen.getByLabelText('Manual damage (DM)'));
+    fireEvent.click(screen.getByLabelText('Manual resolution (DM)'));
     fireEvent.click(screen.getByRole('button', { name: /cast spell/i }));
     const command = mockOptionalProtocol.sendMessage.mock.calls[0]?.[0]?.data.commands[0];
     expect(command).toMatchObject({ type: 'cast_spell', manual: true, effect: 'automatic' });
@@ -590,7 +629,7 @@ describe('ActionPanel', () => {
     useCombatStore.setState({ combat: { ...baseCombat, combatants: [actor, target] } });
     render(<ActionPanel />);
 
-    fireEvent.click(screen.getByLabelText('Manual damage (DM)'));
+    fireEvent.click(screen.getByLabelText('Manual resolution (DM)'));
     fireEvent.change(screen.getByLabelText('Spell level'), { target: { value: '2' } });
     fireEvent.click(screen.getByRole('button', { name: /cast spell/i }));
 
@@ -606,7 +645,7 @@ describe('ActionPanel', () => {
     useCombatStore.setState({ combat: { ...baseCombat, combatants: [actor, target] } });
     render(<ActionPanel />);
 
-    fireEvent.click(screen.getByLabelText('Manual damage (DM)'));
+    fireEvent.click(screen.getByLabelText('Manual resolution (DM)'));
     const slot = screen.getByRole('combobox', { name: 'Slot' });
     expect(slot).toHaveValue('0');
     expect(within(slot).getAllByRole('option')).toHaveLength(1);

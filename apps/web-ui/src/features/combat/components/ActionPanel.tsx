@@ -32,9 +32,11 @@ export function ActionPanel() {
   const [spellId, setSpellId] = useState('');
   const [spellSelection, setSpellSelection] = useState<{ scope: string; ids: string[] } | null>(null);
   const [manualMode, setManualMode] = useState(false);
+  const [manualEffect, setManualEffect] = useState<'automatic' | 'healing'>('automatic');
   const [spellName, setSpellName] = useState('Manual damage');
   const [spellLevel, setSpellLevel] = useState('1');
   const [spellDamage, setSpellDamage] = useState('1d4');
+  const [spellHealing, setSpellHealing] = useState('1d4');
   const [damageType, setDamageType] = useState('bludgeoning');
   const [rangeFt, setRangeFt] = useState(5);
   const [attackBonus, setAttackBonus] = useState(0);
@@ -59,11 +61,14 @@ export function ActionPanel() {
   const spells = (current.available_actions ?? []).filter((action) => action.kind === 'spell');
   const attack = attacks.find((action) => action.action_id === attackId) ?? attacks[0];
   const spell = spells.find((action) => action.action_id === spellId) ?? spells[0];
+  const isHealing = manual ? manualEffect === 'healing' : spell?.effect === 'healing';
+  const spellTargets = isHealing ? combat.combatants.filter((target) => !target.is_defeated) : targets;
   const spellTargetLimit = manual ? 1 : spell?.max_targets ?? 1;
-  const spellSelectionScope = JSON.stringify([combat.combat_id, combat.round_number, current.combatant_id, spell?.action_id]);
+  const spellSelectionScope = JSON.stringify([combat.combat_id, combat.round_number, current.combatant_id,
+    manual ? manualEffect : spell?.action_id]);
   const selectedSpellIds = spellSelection?.scope === spellSelectionScope ? spellSelection.ids : [];
-  const castTargets = spellTargetLimit > 1
-    ? targets.filter(target => selectedSpellIds.includes(target.combatant_id)).map(target => target.combatant_id)
+  const castTargets = isHealing || spellTargetLimit > 1
+    ? spellTargets.filter(target => selectedSpellIds.includes(target.combatant_id)).map(target => target.combatant_id)
     : selectedTargetId ? [selectedTargetId] : [];
   const spellHasRequiredSlot = spell && (
     !enforceSpellSlots || spell.spell_level === 0 || Number(current.spell_slots?.[spell.spell_level]) > 0
@@ -76,10 +81,10 @@ export function ActionPanel() {
   const canAct = canTakeCombatAction(current);
   const attackCost = manual ? 'action' : attack?.action_cost ?? 'action';
   const spellCost = manual ? 'action' : spell?.action_cost ?? 'action';
-  const canAttack = canAct && selectedTargetId && (manual || attack)
+  const canAttack = canAct && selectedTargetId && (manual ? !isHealing : attack)
     && (resources[attackCost] > 0 || (attackCost === 'action' && remainingAttacksInAction(current) > 0));
   const canCast = canAct && castTargets.length > 0 && resources[spellCost] > 0
-    && (manual ? spellName.trim() : spellHasRequiredSlot);
+    && (manual ? spellName.trim() && (!isHealing || spellHealing.trim()) : spellHasRequiredSlot);
 
   const sendCommand = (commandType: CombatCommandType) => {
     sendUtilityAction(current.combatant_id, commandType);
@@ -124,12 +129,15 @@ export function ActionPanel() {
         table_id: combat.table_id,
         action_id: manual ? undefined : spell?.action_id,
         manual,
-        effect: manual ? 'automatic' : undefined,
+        effect: manual ? manualEffect : undefined,
         actor_id: current.combatant_id,
         target_ids: castTargets,
         spell_name: name,
         spell_level: manual ? Number(selectedSpellLevel) : spell?.spell_level,
-        ...(manual ? { damage_formula: spellDamage.trim(), damage_type: damageType, range_ft: rangeFt } : {}),
+        ...(manual && { range_ft: rangeFt }),
+        ...(manual && (isHealing
+          ? { healing_formula: spellHealing.trim() }
+          : { damage_formula: spellDamage.trim(), damage_type: damageType })),
         cost_type: spellCost,
       });
       return;
@@ -138,12 +146,13 @@ export function ActionPanel() {
       actorId: current.combatant_id,
       actionId: manual ? undefined : spell?.action_id,
       manual,
-      effect: manual ? 'automatic' : undefined,
+      effect: manual ? manualEffect : undefined,
       tableId: combat.table_id,
       spellName: name,
       spellLevel: Number(selectedSpellLevel),
       targetIds: castTargets,
       damageFormula: spellDamage.trim(),
+      healingFormula: spellHealing.trim(),
       damageType, rangeFt,
     });
   };
@@ -154,7 +163,7 @@ export function ActionPanel() {
   return (
     <div className={styles.panel}>
       <div className={styles.title}>{dmMode ? 'Active Actor' : 'Your Turn'} - {current.name}</div>
-      {targets.length > 0 && (
+      {targets.length > 0 && !(manual && isHealing) && (
         <label className={styles.field}>
           <span>Target</span>
           <select
@@ -174,28 +183,46 @@ export function ActionPanel() {
             setManualMode(event.target.checked);
             setSpellSelection(null);
           }} />
-          Manual damage (DM)
+          Manual resolution (DM)
         </label>
       )}
       {manual && <div className={styles.spellBox}>
         <label className={styles.field}>
-          <span>Damage formula</span>
-          <input className={styles.input} value={spellDamage} onChange={(event) => setSpellDamage(event.target.value)} />
-        </label>
-        <label className={styles.field}>
-          <span>Damage type</span>
-          <select className={styles.select} value={damageType} onChange={(event) => setDamageType(event.target.value)}>
-            {['acid', 'bludgeoning', 'cold', 'fire', 'force', 'lightning', 'necrotic', 'piercing', 'poison', 'psychic', 'radiant', 'slashing', 'thunder'].map((type) => <option key={type}>{type}</option>)}
+          <span>Manual effect</span>
+          <select className={styles.select} value={manualEffect} onChange={(event) => {
+            const healing = event.target.value === 'healing';
+            setManualEffect(healing ? 'healing' : 'automatic');
+            setSpellSelection(null);
+            setSpellName((name) => name === 'Manual damage' || name === 'Manual healing'
+              ? (healing ? 'Manual healing' : 'Manual damage') : name);
+          }}>
+            <option value="automatic">Damage</option>
+            <option value="healing">Healing</option>
           </select>
         </label>
+        {isHealing ? <label className={styles.field}>
+          <span>Healing formula</span>
+          <input className={styles.input} value={spellHealing} maxLength={200} onChange={(event) => setSpellHealing(event.target.value)} />
+        </label> : <>
+          <label className={styles.field}>
+            <span>Damage formula</span>
+            <input className={styles.input} value={spellDamage} onChange={(event) => setSpellDamage(event.target.value)} />
+          </label>
+          <label className={styles.field}>
+            <span>Damage type</span>
+            <select className={styles.select} value={damageType} onChange={(event) => setDamageType(event.target.value)}>
+              {['acid', 'bludgeoning', 'cold', 'fire', 'force', 'lightning', 'necrotic', 'piercing', 'poison', 'psychic', 'radiant', 'slashing', 'thunder'].map((type) => <option key={type}>{type}</option>)}
+            </select>
+          </label>
+        </>}
         <label className={styles.field}>
           <span>Range (ft)</span>
           <input className={styles.input} type="number" min="1" max="100000" value={rangeFt} onChange={(event) => setRangeFt(Number(event.target.value))} />
         </label>
-        <label className={styles.field}>
+        {!isHealing && <label className={styles.field}>
           <span>Attack bonus</span>
           <input className={styles.input} type="number" min="-100" max="100" value={attackBonus} onChange={(event) => setAttackBonus(Number(event.target.value))} />
-        </label>
+        </label>}
       </div>}
       {!manual && attacks.length > 0 && (
         <label className={styles.field}>
@@ -267,15 +294,27 @@ export function ActionPanel() {
             }}>
               {spells.map((action) => (
                 <option key={action.action_id} value={action.action_id}>
-                  {action.name} (L{action.spell_level}{action.action_cost === 'bonus_action' ? ', bonus action' : ''})
+                  {action.name} (L{action.spell_level}{action.action_cost === 'bonus_action' ? ', bonus action' : ''}{action.effect === 'healing' ? ', healing' : ''})
                 </option>
               ))}
             </select>}
           </label>
-          {spellTargetLimit > 1 && targets.length > 0 && (
+          {isHealing && spellTargetLimit === 1 && (
+            <label className={styles.field}>
+              <span>Healing target</span>
+              <select className={styles.select} value={castTargets[0] ?? ''} onChange={(event) =>
+                setSpellSelection({ scope: spellSelectionScope, ids: event.target.value ? [event.target.value] : [] })}>
+                <option value="">Choose a target</option>
+                {spellTargets.map((target) => (
+                  <option key={target.combatant_id} value={target.combatant_id}>{target.name}</option>
+                ))}
+              </select>
+            </label>
+          )}
+          {spellTargetLimit > 1 && spellTargets.length > 0 && (
             <fieldset className={styles.spellTargets}>
               <legend>Spell targets (up to {spellTargetLimit})</legend>
-              {targets.map(target => {
+              {spellTargets.map(target => {
                 const id = target.combatant_id;
                 const checked = castTargets.includes(id);
                 return (

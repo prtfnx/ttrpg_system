@@ -493,20 +493,22 @@ damage dice; `double_total` doubles dice plus modifier. Bounded formula parsing
 applies before any extra roll. Dice and attack-resolver tests assert actual
 damage totals rather than only the critical flag.
 
-Structured spell execution distinguishes attack rolls, saving throws, and automatic damage. Save effects explicitly choose half or zero damage on success. Casting a spell without concentration preserves the caster's existing concentration; replacement occurs only for a concentration spell. Attack and spell critical rules use the encounter settings.
+Structured spells support attack rolls, saving throws, automatic damage, and healing. Save effects explicitly choose half or zero damage on success. Casting a spell without concentration preserves the caster's existing concentration; replacement occurs only for a concentration spell. Attack and spell critical rules use the encounter settings.
 
 ## Executable action references
 
 Attack and spell controls select from `available_actions` on the current actor.
 Both immediate and planned commands submit the selected `action_id` and targets.
-For a structured spell that supports multiple targets, use the Spell targets
-checkboxes to choose up to the definition's limit. The selection is separate
-from the single-target dropdown used for attacks and single-target spells.
-The server validates every chosen target and resolves damage, saves,
-concentration, and slot spending.
-Unsupported descriptive actions require DM manual resolution. Supported cantrips
-remain available without spell slots, including level-zero casts in the DM manual
-damage picker. DMs can also use typed DM Overrides for other effects. Immediate and planned actions use the encounter
+Use the **Spell targets** checkboxes to choose recipients for a structured
+spell with multiple targets. For a single-target heal, use **Healing target**.
+You can choose the caster or a combatant at zero HP who has yet to be defeated.
+The server validates every target and applies healing up to maximum HP. Action
+and slot spending follow the saved spell definition.
+
+DMs can choose **Manual resolution (DM)** to cast a spell with automatic damage
+or healing. Supported cantrips and manual level-zero casts require no spell
+slot. DMs can use typed DM Overrides for other effects. Immediate and planned
+actions use the encounter
 table even when the user is viewing another table. Planned commands without an
 explicit table inherit the encounter table before the currently viewed table.
 
@@ -525,7 +527,7 @@ current encounter after the rules save settles. Turning off **Enforce spell
 slots** lets a caster use an authorized leveled spell with zero slots and
 preserves any slots they have. The spell still spends an action. The browser
 enables these spells in both immediate and planned controls, and DMs can select
-a spell level for manual damage.
+a spell level for manual damage or healing.
 
 Under **NPC Visibility**, choose exact HP, a health description, or hidden HP.
 AC and conditions have separate toggles. Saving the rules refreshes the current

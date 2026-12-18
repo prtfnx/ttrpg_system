@@ -854,10 +854,13 @@ class CombatEngine:
 
         # Apply damage to targets
         conc_results = []
-        for dr in result.damage_results:
-            if dr['damage'] > 0:
-                conc = cls.apply_damage(session_id, dr['target_id'], dr['damage'], damage_type)
-                conc_results.append({'target_id': dr['target_id'], **conc})
+        for entry in result.damage_results:
+            before_defenses = entry['damage']
+            entry['damage_before_defenses'] = before_defenses
+            if before_defenses > 0:
+                damage_result = cls.apply_damage(session_id, entry['target_id'], before_defenses, damage_type)
+                entry['damage'] = damage_result['damage_dealt']
+                conc_results.append({'target_id': entry['target_id'], **damage_result})
 
         healing_results = []
         if result.healing_amount is not None:
@@ -876,7 +879,8 @@ class CombatEngine:
             action_type='spell',
             action_cost=action_cost.value,
             outcome=spell_name,
-            target_ids=[entry['target_id'] for entry in healing_results],
+            target_ids=[target.combatant_id for target in targets],
+            damage_dealt=sum(entry['damage'] for entry in result.damage_results),
             healing_done=sum(entry['healed'] for entry in healing_results),
             timestamp=time.time(),
         )

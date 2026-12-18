@@ -221,22 +221,23 @@ class CombatStatePresenter:
             sanitized.pop('state_before', None)
             sanitized.pop('is_dm_override', None)
             targets = sanitized.get('target_ids', [])
+            visible_targets = [target for target in targets if str(target) in visible_combatants]
+            hidden_targets = len(visible_targets) != len(targets)
+            if hidden_targets:
+                sanitized.pop('damage_dealt', None)
+                sanitized.pop('rolls', None)
             if sanitized.get('action_type') == 'spell' and any(
                 visible_combatants.get(str(target), {}).get('hp') is None for target in targets
             ):
                 sanitized.pop('healing_done', None)
-            if any(str(target) not in visible_combatants for target in targets) or (
+            if hidden_targets or (
                 not show_npc_conditions and any(
                     visible_combatants.get(str(subject), {}).get('is_npc') for subject in [actor_id, *targets]
                 )
             ):
                 sanitized.pop('conditions_applied', None)
                 sanitized.pop('conditions_removed', None)
-            sanitized['target_ids'] = [
-                target_id
-                for target_id in targets
-                if str(target_id) in visible_combatants
-            ]
+            sanitized['target_ids'] = visible_targets
             sanitized_actions.append(sanitized)
         return sanitized_actions
 

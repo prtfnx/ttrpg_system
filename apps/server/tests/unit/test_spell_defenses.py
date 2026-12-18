@@ -53,6 +53,10 @@ def test_spell_damage_applies_the_targets_typed_defenses(monkeypatch, attack_rol
 
     assert 'error' not in result
     assert target.hp == 40 - damage
+    assert result['damage_results'][0]['damage_before_defenses'] == 8
+    assert result['damage_results'][0]['damage'] == damage
+    assert state.action_log[-1].damage_dealt == damage
+    assert state.action_log[-1].target_ids == ['target']
     assert [entry['target_id'] for entry in result['concentration_effects']] == ['target']
     assert caster.spell_slots[1] == 1
     assert not caster.has_action
@@ -73,7 +77,50 @@ def test_spell_saving_throw_reduces_damage_using_the_targets_modifier(monkeypatc
     )
 
     assert result['damage_results'][0]['saved']
+    assert result['damage_results'][0]['damage_before_defenses'] == 4
     assert target.hp == 16
+
+
+def test_spell_damage_totals_sum_visible_and_resisted_targets_in_the_saved_history(monkeypatch):
+    caster = Combatant(combatant_id='caster', entity_id='caster', name='Caster')
+    vulnerable = Combatant(combatant_id='vulnerable', entity_id='first', hp=20, max_hp=20,
+                           damage_vulnerabilities=['fire'])
+    resistant = Combatant(combatant_id='resistant', entity_id='second', hp=20, max_hp=20,
+                          damage_resistances=['fire'])
+    state = CombatState(combat_id='multi', session_id='multi', table_id='table', phase=CombatPhase.ACTIVE,
+                        combatants=[caster, vulnerable, resistant])
+    monkeypatch.setitem(CombatEngine._active, 'multi', state)
+
+    result = CombatEngine.execute_spell(
+        'multi', 'caster', 'Fire wave', 0, ['vulnerable', 'resistant'],
+        damage_formula='5', damage_type='fire', effect='automatic',
+    )
+
+    assert result['damage_results'] == [
+        {'target_id': 'vulnerable', 'damage': 10, 'damage_before_defenses': 5},
+        {'target_id': 'resistant', 'damage': 2, 'damage_before_defenses': 5},
+    ]
+    restored_action = CombatState.from_dict(state.to_dict()).action_log[-1]
+    assert restored_action.target_ids == ['vulnerable', 'resistant']
+    assert restored_action.damage_dealt == 12
+    assert (vulnerable.hp, resistant.hp) == (10, 18)
+
+
+def test_negative_save_based_damage_is_reported_as_zero(monkeypatch):
+    monkeypatch.setattr('core_table.dice.random.randint', lambda _low, _high: 10)
+    caster = Combatant(combatant_id='caster', entity_id='caster')
+    target = Combatant(combatant_id='target', entity_id='token', hp=20, max_hp=20)
+    state = CombatState(combat_id='zero-damage', session_id='zero-damage', table_id='table',
+                        phase=CombatPhase.ACTIVE, combatants=[caster, target])
+    monkeypatch.setitem(CombatEngine._active, 'zero-damage', state)
+
+    result = CombatEngine.execute_spell(
+        'zero-damage', 'caster', 'Weak curse', 0, ['target'], damage_formula='1-5',
+        effect='saving_throw', save_ability='wisdom', save_dc=20,
+    )
+
+    assert result['damage_results'][0]['damage'] == 0
+    assert target.hp == 20
 
 
 @pytest.mark.parametrize(('effect', 'save_half', 'expected_hp'), [

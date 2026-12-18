@@ -332,6 +332,15 @@ snapshot. Public attack results omit details for hidden targets. Public spell
 results include only visible targets and apply the concentration setting to
 each NPC target. Legacy concentration results with no target ID and remaining
 NPC slot totals are DM-only. Exact healing amounts follow HP visibility.
+Public history omits damage totals and rolls for actions that included a
+hidden target.
+
+Accepted attack and spell damage accounts for resistance, immunity and
+vulnerability before temporary HP absorbs any of it. Attack and opportunity
+attack results also include the original `damage_roll`. Each spell damage entry
+includes `damage_before_defenses`, after any saving-throw adjustment, and
+`damage`, the amount after the target's damage defenses. The combat log sums
+those per-target amounts for a cast.
 
 DMs receive the complete encounter, including hidden NPCs. If the session
 policy cannot be loaded, the public view withholds NPC details.

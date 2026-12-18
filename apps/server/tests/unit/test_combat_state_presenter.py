@@ -133,6 +133,26 @@ def test_spectator_does_not_receive_control_ownership():
     assert 'controlled_by' not in pc
 
 
+@pytest.mark.parametrize('role', ['player', 'spectator'])
+def test_recent_history_hides_damage_totals_when_a_target_is_hidden(role):
+    state = _state()
+    mixed = state.action_log[0]
+    mixed.action_type = 'spell'
+    mixed.damage_dealt = 11
+    mixed.rolls = [{'damage': 6}]
+    visible = CombatAction(
+        'action-other', state.combat_id, 1, 0, 'pc-1', 'spell', 'action',
+        target_ids=['npc-1'], damage_dealt=6,
+    )
+    state.action_log.append(visible)
+
+    public = CombatStatePresenter.for_client(state, role, user_id=7)['action_log']
+    assert public[0]['target_ids'] == ['npc-1']
+    assert 'damage_dealt' not in public[0] and 'rolls' not in public[0]
+    assert public[1]['damage_dealt'] == 6
+    assert CombatStatePresenter.for_client(state, 'owner')['action_log'][0]['damage_dealt'] == 11
+
+
 def test_boolean_hp_visibility_is_normalized():
     state = _state()
     state.settings.show_npc_hp_to_players = False

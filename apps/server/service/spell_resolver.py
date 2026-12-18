@@ -98,7 +98,7 @@ class SpellResolver:
                 result.targets_hit.append(target.combatant_id)
                 result.damage_results.append({
                     'target_id': target.combatant_id,
-                    'damage': dmg, 'saved': save.success,
+                    'damage': max(0, dmg), 'saved': save.success,
                 })
             elif effect == 'automatic' and damage_formula:
                 result.targets_hit.append(target.combatant_id)

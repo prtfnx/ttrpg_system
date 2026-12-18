@@ -91,7 +91,9 @@ class SpellResolver:
                         'critical': attack.is_critical,
                     })
             elif (effect == 'saving_throw' or effect is None and save_ability) and damage_formula:
-                save = self._resolver.resolve_saving_throw(target, save_ability, save_dc)
+                save = self._resolver.resolve_saving_throw(
+                    target, save_ability, save_dc, source=caster, table=table,
+                )
                 result.save_results.append(save)
                 dmg_roll = DiceEngine.roll(damage_formula)
                 dmg = dmg_roll.total if not save.success else dmg_roll.total // 2 if save_half else 0

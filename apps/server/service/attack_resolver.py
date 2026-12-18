@@ -35,6 +35,7 @@ class SaveResult:
 
 
 MELEE_CRITICAL_CONDITIONS = {'paralyzed', 'unconscious'}
+COVER_BONUSES = {'half': 2, 'three_quarters': 5}
 
 
 class AttackResolver:
@@ -71,13 +72,8 @@ class AttackResolver:
             if self._has_adjacent_hostile(attacker, combat, table):
                 disadvantage = True
 
-        cover = 'none'
-        if table is not None and self.rules.enforce_cover is not False:
-            start = combat_token_position(table, attacker.entity_id)
-            end = combat_token_position(table, target.entity_id)
-            if start is not None and end is not None:
-                cover = self.resolve_cover(start, end, table)
-        effective_ac = target.armor_class + {'half': 2, 'three_quarters': 5}.get(cover, 0)
+        cover = self._cover_between(attacker, target, table)
+        effective_ac = target.armor_class + COVER_BONUSES.get(cover, 0)
         result = AttackResult(hit=False, cover=cover, effective_ac=effective_ac)
         if cover == 'full':
             result.reason = 'Target has full cover'
@@ -119,11 +115,25 @@ class AttackResolver:
     def resolve_saving_throw(
         self, combatant: Combatant, ability: str, dc: int,
         bonus: int | None = None,
+        *,
+        source: Combatant | None = None,
+        table: VirtualTable | None = None,
     ) -> SaveResult:
         if bonus is None:
             bonus = combatant.saving_throw_modifier(ability)
+        if ability.strip().lower() in {'dexterity', 'dex'} and source is not None:
+            bonus += COVER_BONUSES.get(self._cover_between(source, combatant, table), 0)
         roll = DiceEngine.roll(f'1d20{bonus:+d}')
         return SaveResult(success=roll.total >= dc, roll=roll, dc=dc)
+
+    def _cover_between(self, source: Combatant, target: Combatant, table: VirtualTable | None) -> str:
+        if table is None or self.rules.enforce_cover is False:
+            return 'none'
+        start = combat_token_position(table, source.entity_id)
+        end = combat_token_position(table, target.entity_id)
+        if start is None or end is None:
+            return 'none'
+        return self.resolve_cover(start, end, table)
 
     @staticmethod
     def resolve_cover(attacker_pos: tuple, target_pos: tuple, table: 'VirtualTable') -> str:

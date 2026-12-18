@@ -483,11 +483,15 @@ units converted to feet and token positions, with no extra range allowance.
 range off skips the distance limit for attacks and spells. Opportunity attacks
 still require melee reach, and every action still checks target eligibility and
 line of sight. Session Rules retains the legacy sight setting in saved data.
-Attack and preview commands always check sightlines. When cover is off, cover zones are ignored by attack rolls, spell
-attack rolls, and the DM attack preview. Sight still checks shared obstacle
-boundaries, including transformed rectangles, ellipses, closed polygons and
-world-space lines. Player vision receives these boundaries separately from
-editable sprite metadata.
+Half and three-quarters cover grant +2 and +5 respectively to AC and
+Dexterity saves. The server uses the strongest cover tier between the source
+and each target. Turning off cover disables these bonuses for attacks,
+spells, and DM previews. See the
+[2014 cover rules](https://www.dndbeyond.com/sources/dnd/basic-rules-2014/combat#Cover).
+
+Sightlines use shared obstacle boundaries, including transformed rectangles,
+ellipses, closed polygons and world-space lines. Player vision receives these
+boundaries separately from editable sprite metadata.
 
 A ranged attack roll has disadvantage when a hostile within five feet can act
 and has a clear sightline to the attacker. Distance uses the encounter table's

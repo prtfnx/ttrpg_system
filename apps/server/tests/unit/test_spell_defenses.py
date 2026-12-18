@@ -1,6 +1,7 @@
 import pytest
 from core_table.combat import Combatant, CombatPhase, CombatState
 from core_table.session_rules import SessionRules
+from core_table.table import CoverZone, VirtualTable
 from service.attack_resolver import AttackResolver
 from service.combat_engine import CombatEngine
 
@@ -79,6 +80,40 @@ def test_spell_saving_throw_reduces_damage_using_the_targets_modifier(monkeypatc
     assert result['damage_results'][0]['saved']
     assert result['damage_results'][0]['damage_before_defenses'] == 4
     assert target.hp == 16
+
+
+@pytest.mark.parametrize(('tier', 'ability', 'enforce_cover', 'dc', 'covered_saves'), [
+    ('half', 'dexterity', True, 14, True),
+    ('half', 'dexterity', True, 15, False),
+    ('three_quarters', 'DEX', True, 17, True),
+    ('three_quarters', 'DEX', False, 14, False),
+    ('three_quarters', 'wisdom', True, 14, False),
+])
+def test_spell_save_uses_partial_cover_per_target(monkeypatch, tier, ability, enforce_cover, dc, covered_saves):
+    monkeypatch.setattr('core_table.dice.random.randint', lambda _low, _high: 10)
+    table = VirtualTable('Cover test', 500, 500)
+    for sprite_id, position in [('caster', [100, 100]), ('covered', [200, 100]), ('open', [100, 200])]:
+        table.add_entity({'sprite_id': sprite_id, 'position': position, 'layer': 'tokens'})
+    table.cover_zones = [CoverZone(zone_id='cover', shape_type='rect',
+                                 coords=[150, 80, 20, 40], cover_tier=tier)]
+    caster = Combatant(combatant_id='caster', entity_id='caster')
+    targets = [
+        Combatant(combatant_id=identifier, entity_id=identifier, hp=20, max_hp=20,
+                  save_modifiers={'dexterity': 2, 'wisdom': 2})
+        for identifier in ['covered', 'open']
+    ]
+    state = CombatState(combat_id='cover', session_id='cover', table_id=str(table.table_id),
+                        phase=CombatPhase.ACTIVE, combatants=[caster, *targets])
+    monkeypatch.setitem(CombatEngine._active, 'cover', state)
+    rules = SessionRules(session_id='cover', enforce_cover=enforce_cover)
+
+    result = CombatEngine.execute_spell(
+        'cover', 'caster', 'Test save spell', 0, ['covered', 'open'], damage_formula='8',
+        save_ability=ability, save_dc=dc, effect='saving_throw', save_half=True, rules=rules, table=table,
+    )
+
+    assert [entry['saved'] for entry in result['damage_results']] == [covered_saves, False]
+    assert [target.hp for target in targets] == [16 if covered_saves else 12, 12]
 
 
 def test_spell_damage_totals_sum_visible_and_resisted_targets_in_the_saved_history(monkeypatch):

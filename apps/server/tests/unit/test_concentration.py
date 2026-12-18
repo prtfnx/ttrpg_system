@@ -30,7 +30,7 @@ def _concentrating(session='s', hp=20, spell='Bless'):
 def test_concentration_save_triggered_on_damage():
     _, cid = _concentrating()
     with patch('service.combat_engine.DiceEngine.roll') as mock:
-        # con roll of 12 >= dc 5 (10 damage // 2) → save success
+        # A roll of 12 passes the minimum DC of 10.
         mock.return_value = DiceRollResult(total=12, rolls=[12], modifier=0, formula='1d20')
         result = CombatEngine.apply_damage('s', cid, 10)
     # concentration_broken should not be in result if save passed
@@ -40,7 +40,7 @@ def test_concentration_save_triggered_on_damage():
 def test_concentration_breaks_on_failed_save():
     _, cid = _concentrating()
     with patch('service.combat_engine.DiceEngine.roll') as mock:
-        # con roll of 3 < dc 5 (10 // 2) → fails
+        # A roll of 3 fails the minimum DC of 10.
         mock.return_value = DiceRollResult(total=3, rolls=[3], modifier=0, formula='1d20')
         result = CombatEngine.apply_damage('s', cid, 10)
     assert result.get('concentration_broken') == 'Bless'
@@ -133,6 +133,87 @@ def test_concentration_roll_metadata_returned():
         result = CombatEngine.apply_damage('cr', cid, 12)
     assert 'concentration_roll' in result
     roll = result['concentration_roll']
-    assert roll['dc'] == 10  # max(10, 12//2=6) = 10... wait, 12//2=6, max(10,6)=10
+    assert roll['dc'] == 10
     assert roll['raw'] == 8
     assert roll['total'] == 8  # modifier=0 by default
+
+
+@pytest.mark.parametrize(('damage', 'temp_hp', 'resistant', 'expected_dc', 'expected_hp'), [
+    (31, 35, False, 15, 50),
+    (31, 10, False, 15, 29),
+    (50, 10, True, 12, 35),
+])
+def test_concentration_dc_counts_damage_absorbed_by_temporary_hp(damage, temp_hp, resistant, expected_dc, expected_hp):
+    state, cid = _concentrating(hp=50)
+    actor = state.combatants[0]
+    actor.temp_hp = temp_hp
+    if resistant:
+        actor.damage_resistances = ['fire']
+
+    with patch('service.combat_engine.DiceEngine.roll') as roll:
+        roll.return_value = DiceRollResult(total=expected_dc, rolls=[expected_dc], modifier=0, formula='1d20')
+        result = CombatEngine.apply_damage('s', cid, damage, 'fire')
+
+    assert result['concentration_roll']['dc'] == expected_dc
+    assert result['concentration_saved'] == 'Bless'
+    assert actor.hp == expected_hp
+
+
+@pytest.mark.parametrize('trait,amount', [('damage_immunities', 10), ('damage_resistances', 1)])
+def test_zero_damage_does_not_trigger_a_concentration_save(trait, amount):
+    state, cid = _concentrating()
+    actor = state.combatants[0]
+    setattr(actor, trait, ['fire'])
+
+    with patch('service.combat_engine.DiceEngine.roll') as roll:
+        result = CombatEngine.apply_damage('s', cid, amount, 'fire')
+
+    roll.assert_not_called()
+    assert result['damage_dealt'] == 0 and actor.concentration_spell == 'Bless'
+
+
+@pytest.mark.parametrize(('modifiers', 'expected_bonus'), [
+    ({'constitution': 0, 'con': 4}, 0), ({'con': 4}, 4), ({'constitution': 5}, 5), ({}, 2),
+])
+def test_stored_constitution_save_overrides_raw_ability_modifier(modifiers, expected_bonus):
+    state, cid = _concentrating()
+    actor = state.combatants[0]
+    actor.constitution_modifier = 2
+    actor.save_modifiers = modifiers
+
+    with patch('service.combat_engine.DiceEngine.roll') as roll:
+        roll.return_value = DiceRollResult(total=8, rolls=[8], modifier=0, formula='1d20')
+        result = CombatEngine.apply_damage('s', cid, 3)
+
+    assert result['concentration_roll']['modifier'] == expected_bonus
+    assert ('concentration_saved' in result) is (8 + expected_bonus >= 10)
+
+
+@pytest.mark.parametrize('is_npc', [False, True])
+def test_reaching_zero_hp_breaks_concentration_without_a_roll(is_npc):
+    state, cid = _concentrating(hp=5)
+    actor = state.combatants[0]
+    actor.is_npc = is_npc
+
+    with patch('service.combat_engine.DiceEngine.roll') as roll:
+        result = CombatEngine.apply_damage('s', cid, 5)
+
+    roll.assert_not_called()
+    assert result['concentration_broken'] == 'Bless'
+    assert actor.concentration_spell is None and actor.is_defeated is is_npc
+
+
+@pytest.mark.parametrize(('condition', 'breaks'), [('prone', False), ('stunned', True), ('incapacitated', True)])
+def test_applying_a_condition_updates_concentration(condition, breaks):
+    state, cid = _concentrating()
+
+    result = CombatEngine.add_condition('s', cid, condition, duration=1)
+
+    assert result.get('concentration_broken') == ('Bless' if breaks else None)
+    assert state.combatants[0].concentration_spell == (None if breaks else 'Bless')
+
+
+def test_dm_set_hp_to_zero_ends_concentration():
+    state, cid = _concentrating()
+    assert CombatEngine.dm_set_hp('s', cid, 0)
+    assert state.combatants[0].concentration_spell is None

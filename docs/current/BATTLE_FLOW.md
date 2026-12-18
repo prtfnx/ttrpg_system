@@ -498,7 +498,16 @@ damage dice; `double_total` doubles dice plus modifier. Bounded formula parsing
 applies before any extra roll. Dice and attack-resolver tests assert actual
 damage totals rather than only the critical flag.
 
-Structured spells support attack rolls, saving throws, automatic damage, and healing. Save effects explicitly choose half or zero damage on success. Casting a spell without concentration preserves the caster's existing concentration; replacement occurs only for a concentration spell. Attack and spell critical rules use the encounter settings.
+Structured spells support attack rolls, saving throws, automatic damage, and healing. Save effects explicitly choose half or zero damage on success. Casting another concentration spell replaces the one the caster was maintaining.
+Attack and spell critical rules use the encounter settings.
+
+Concentration saves use the actor's saved Constitution saving-throw bonus,
+with the Constitution ability modifier as a fallback. The DC is the higher
+of 10 and half the damage after resistance, immunity and vulnerability,
+rounded down. Damage absorbed by temporary HP still counts. Reaching 0 HP
+or becoming incapacitated ends concentration immediately. See the
+[2014 spellcasting rules](https://www.dndbeyond.com/sources/dnd/basic-rules-2014/spellcasting#Concentration)
+and [2014 Sage Advice](https://www.dndbeyond.com/sources/dnd/sac/sage-advice-compendium).
 
 ## Executable action references
 

@@ -187,6 +187,15 @@ class Combatant:
     def condition_types(self) -> set[str]:
         return {c.condition_type.value for c in self.conditions}
 
+    def saving_throw_modifier(self, ability: str) -> int:
+        name = ability.strip().lower()
+        canonical = {
+            'str': 'strength', 'dex': 'dexterity', 'con': 'constitution',
+            'int': 'intelligence', 'wis': 'wisdom', 'cha': 'charisma',
+        }.get(name, name)
+        fallback = self.constitution_modifier if canonical == 'constitution' else 0
+        return self.save_modifiers.get(canonical, self.save_modifiers.get(canonical[:3], fallback))
+
     def to_dict(self) -> dict:
         return {
             'combatant_id': self.combatant_id, 'entity_id': self.entity_id,

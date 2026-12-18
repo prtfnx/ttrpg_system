@@ -121,14 +121,7 @@ class AttackResolver:
         bonus: int | None = None,
     ) -> SaveResult:
         if bonus is None:
-            name = ability.strip().lower()
-            canonical = {
-                'str': 'strength', 'dex': 'dexterity', 'con': 'constitution',
-                'int': 'intelligence', 'wis': 'wisdom', 'cha': 'charisma',
-            }.get(name, name)
-            bonus = combatant.save_modifiers.get(
-                canonical, combatant.save_modifiers.get(canonical[:3], 0),
-            )
+            bonus = combatant.saving_throw_modifier(ability)
         roll = DiceEngine.roll(f'1d20{bonus:+d}')
         return SaveResult(success=roll.total >= dc, roll=roll, dc=dc)
 

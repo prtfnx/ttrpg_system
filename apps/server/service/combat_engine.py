@@ -347,17 +347,20 @@ class CombatEngine:
                 'new_hp': c.hp, 'temp_hp': c.temp_hp, 'absorbed': absorbed, 'defeated': c.is_defeated,
                 'damage_dealt': amount,
             }
-            # Concentration saving throw (Con save, DC = max(10, damage/2))
-            if actual > 0 and c.concentration_spell:
-                dc = max(10, math.ceil(actual / 2))
-                raw = DiceEngine.roll('1d20').total
-                con_roll = raw + c.constitution_modifier
-                if con_roll < dc:
+            if amount > 0 and c.concentration_spell:
+                maintained = False
+                if c.can_take_action():
+                    dc = max(10, amount // 2)
+                    raw = DiceEngine.roll('1d20').total
+                    modifier = c.saving_throw_modifier('constitution')
+                    total = raw + modifier
+                    maintained = total >= dc
+                    result['concentration_roll'] = {'raw': raw, 'modifier': modifier, 'total': total, 'dc': dc}
+                if maintained:
+                    result['concentration_saved'] = c.concentration_spell
+                else:
                     result['concentration_broken'] = c.concentration_spell
                     c.concentration_spell = None
-                else:
-                    result['concentration_saved'] = c.concentration_spell
-                result['concentration_roll'] = {'raw': raw, 'modifier': c.constitution_modifier, 'total': con_roll, 'dc': dc}
             return result
         return {'error': 'combatant not found'}
 
@@ -386,6 +389,8 @@ class CombatEngine:
             if c.combatant_id == combatant_id:
                 c.hp = max(0, min(c.max_hp, hp))
                 c.reset_death_saves()
+                if c.hp == 0:
+                    c.concentration_spell = None
                 cls._set_defeated(state, c, c.hp <= 0)
                 return True
         return False
@@ -559,10 +564,14 @@ class CombatEngine:
                     duration_type='rounds' if duration is not None else 'permanent',
                     duration_remaining=duration,
                 ))
-            return {
+            result = {
                 'combatant_id': combatant_id,
                 'conditions': [condition.to_dict() for condition in combatant.conditions],
             }
+            if combatant.concentration_spell and not combatant.can_act():
+                result['concentration_broken'] = combatant.concentration_spell
+                combatant.concentration_spell = None
+            return result
         return {'error': 'Combatant not found'}
 
     @classmethod

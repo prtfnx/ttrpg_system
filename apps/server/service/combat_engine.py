@@ -850,7 +850,7 @@ class CombatEngine:
         for dr in result.damage_results:
             if dr['damage'] > 0:
                 conc = cls.apply_damage(session_id, dr['target_id'], dr['damage'], damage_type)
-                conc_results.append(conc)
+                conc_results.append({'target_id': dr['target_id'], **conc})
 
         healing_results = []
         if result.healing_amount is not None:

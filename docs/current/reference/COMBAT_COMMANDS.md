@@ -328,8 +328,13 @@ combat view appropriate for their role. For players and spectators, the
 current session rules control exact, descriptive or withheld NPC HP, AC
 visibility, and visibility of conditions, concentration and surprise. The
 projection also filters action results, history and the final encounter
-snapshot. DMs receive the complete encounter, including hidden NPCs. If the
-session policy cannot be loaded, the public view withholds NPC details.
+snapshot. Public attack results omit details for hidden targets. Public spell
+results include only visible targets and apply the concentration setting to
+each NPC target. Legacy concentration results with no target ID and remaining
+NPC slot totals are DM-only. Exact healing amounts follow HP visibility.
+
+DMs receive the complete encounter, including hidden NPCs. If the session
+policy cannot be loaded, the public view withholds NPC details.
 
 ## Persistence and rollback
 

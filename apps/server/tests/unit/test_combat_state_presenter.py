@@ -255,7 +255,9 @@ def test_npc_visibility_also_filters_results_and_history(role, show_details):
         {'actor_id': 'pc-1', 'action_type': 'dm_override',
          'result': {'combatant_id': 'pc-1', 'conditions': [condition], 'hp': 20}},
         {'actor_id': 'pc-1', 'action_type': 'cast_spell',
-         'result': {'concentration_effects': [{'concentration_broken': 'A spell', 'new_hp': 3}]}},
+         'result': {'concentration_effects': [{
+             'target_id': 'npc-1', 'concentration_broken': 'A spell', 'new_hp': 3,
+         }]}},
         {'actor_id': 'npc-1', 'action_type': 'roll_death_save',
          'result': {'combatant_id': 'npc-1', 'roll': 10, 'result': 'stable', 'successes': 3, 'failures': 0}},
     ]}
@@ -273,6 +275,59 @@ def test_npc_visibility_also_filters_results_and_history(role, show_details):
     assert save.get('successes') == (3 if disclose else None)
     assert data['combat']['action_log'][0].get('conditions_applied') == (['poisoned'] if disclose else None)
     assert context['applied'][1]['result']['hp'] == 3
+
+
+@pytest.mark.parametrize('role', ['player', 'spectator'])
+@pytest.mark.parametrize('show_npc_conditions', [False, True])
+def test_spell_results_project_each_target_and_keep_npc_slots_private(role, show_npc_conditions):
+    state = _state()
+    rules = SessionRules(session_id='session-1', show_npc_conditions=show_npc_conditions)
+    spell = {
+        'spell': 'Arcane burst', 'slots_remaining': 1, 'slot_used': 1,
+        'targets_hit': ['pc-1', 'npc-1', 'npc-hidden'],
+        'damage_results': [
+            {'target_id': 'pc-1', 'damage': 6}, {'target_id': 'npc-1', 'damage': 4},
+            {'target_id': 'npc-hidden', 'damage': 4},
+        ],
+        'concentration_effects': [
+            {'target_id': 'pc-1', 'concentration_broken': 'Bless'},
+            {'target_id': 'npc-1', 'concentration_broken': 'Fog'},
+            {'target_id': 'npc-hidden', 'concentration_broken': 'Invisibility'},
+            {'concentration_broken': 'Unattributed legacy result'},
+        ],
+    }
+    context = {'applied': [
+        {'actor_id': 'npc-1', 'action_type': 'cast_spell', 'result': spell},
+        {'actor_id': 'pc-1', 'action_type': 'cast_spell', 'result': {'slots_remaining': 2}},
+        {'actor_id': 'npc-1', 'action_type': 'dm_override',
+         'result': {'combatant_id': 'npc-1', 'slot_level': 1, 'slots_remaining': 2}},
+    ]}
+
+    data = CombatStatePresenter.message_for_client(state, role, 7, context, session_rules=rules)
+
+    projected, player_cast, restore = (action['result'] for action in data['applied'])
+    assert 'slots_remaining' not in projected and 'slots_remaining' not in restore
+    assert player_cast['slots_remaining'] == 2
+    assert projected['targets_hit'] == ['pc-1', 'npc-1']
+    assert projected['damage_results'] == spell['damage_results'][:2]
+    player_effect, npc_effect = projected['concentration_effects']
+    assert player_effect == spell['concentration_effects'][0]
+    assert npc_effect == (spell['concentration_effects'][1] if show_npc_conditions else {'target_id': 'npc-1'})
+    assert CombatStatePresenter.message_for_client(state, 'owner', 7, context)['applied'] == context['applied']
+
+
+@pytest.mark.parametrize('action_type,field', [('attack', 'target_id'), ('resolve_opportunity_attack', 'target')])
+def test_attack_outcomes_for_unseen_targets_are_private(action_type, field):
+    state = _state()
+    context = {'applied': [
+        {'actor_id': 'pc-1', 'action_type': action_type, 'result': {
+            field: 'npc-hidden', 'hit': True, 'damage': 4,
+        }},
+    ]}
+
+    player = CombatStatePresenter.message_for_client(state, 'player', 7, context)
+    assert player['applied'][0]['result'] == {}
+    assert CombatStatePresenter.message_for_client(state, 'owner', 7, context)['applied'] == context['applied']
 
 
 @pytest.mark.parametrize('role', ['player', 'spectator'])

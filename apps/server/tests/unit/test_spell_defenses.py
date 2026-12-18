@@ -53,6 +53,7 @@ def test_spell_damage_applies_the_targets_typed_defenses(monkeypatch, attack_rol
 
     assert 'error' not in result
     assert target.hp == 40 - damage
+    assert [entry['target_id'] for entry in result['concentration_effects']] == ['target']
     assert caster.spell_slots[1] == 1
     assert not caster.has_action
 

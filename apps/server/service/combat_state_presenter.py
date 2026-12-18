@@ -306,18 +306,20 @@ class CombatStatePresenter:
     def _sanitize_applied_result(result, actor_id, action_type, visible_combatants, show_npc_conditions):
         if action_type in ('attack', 'resolve_opportunity_attack'):
             subject_id = result.get('target_id', result.get('target'))
+            if subject_id is not None and str(subject_id) not in visible_combatants:
+                result.clear()
+                return
         elif action_type == 'cast_spell':
-            # Older spell results do not associate concentration effects with a target.
+            CombatStatePresenter._sanitize_spell_result(result, visible_combatants, show_npc_conditions)
+            if 'spell_slots' not in visible_combatants.get(str(actor_id), {}):
+                result.pop('slots_remaining', None)
             subject_id = None
-            if 'healing_results' in result:
-                result['healing_results'] = [
-                    entry for entry in result['healing_results']
-                    if visible_combatants.get(str(entry['target_id']), {}).get('hp') is not None
-                ]
         else:
             subject_id = result.get('combatant_id', actor_id)
         subject = visible_combatants.get(str(subject_id), {})
 
+        if action_type == 'dm_override' and 'spell_slots' not in subject:
+            result.pop('slots_remaining', None)
         if 'hp' not in subject:
             result.pop('hp', None)
             if action_type == 'roll_death_save':
@@ -326,8 +328,36 @@ class CombatStatePresenter:
         reason = result.get('reason')
         if 'armor_class' not in subject and isinstance(reason, str) and reason.startswith('Miss ('):
             result['reason'] = 'Miss'
-        if not show_npc_conditions and (not subject or subject.get('is_npc')):
+        if not show_npc_conditions and action_type != 'cast_spell' and (not subject or subject.get('is_npc')):
             CombatStatePresenter._remove_result_fields(result, CombatStatePresenter._NPC_CONDITION_RESULT_FIELDS)
+
+    @staticmethod
+    def _sanitize_spell_result(result, visible_combatants, show_npc_conditions):
+        if 'targets_hit' in result:
+            result['targets_hit'] = [
+                target for target in result['targets_hit'] if str(target) in visible_combatants
+            ]
+        if 'damage_results' in result:
+            result['damage_results'] = [
+                entry for entry in result['damage_results']
+                if str(entry.get('target_id')) in visible_combatants
+            ]
+        if 'healing_results' in result:
+            result['healing_results'] = [
+                entry for entry in result['healing_results']
+                if visible_combatants.get(str(entry.get('target_id')), {}).get('hp') is not None
+            ]
+        if 'concentration_effects' in result:
+            effects = []
+            for entry in result['concentration_effects']:
+                target = visible_combatants.get(str(entry.get('target_id')))
+                if target is None:
+                    # Older receipts lack a target ID and cannot be projected for players.
+                    continue
+                if not show_npc_conditions and target.get('is_npc'):
+                    CombatStatePresenter._remove_result_fields(entry, CombatStatePresenter._NPC_CONDITION_RESULT_FIELDS)
+                effects.append(entry)
+            result['concentration_effects'] = effects
 
     @staticmethod
     def _remove_result_fields(value: Any, fields: frozenset[str]) -> None:

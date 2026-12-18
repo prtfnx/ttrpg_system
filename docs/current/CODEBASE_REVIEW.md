@@ -59,9 +59,10 @@ Read [Battle flow](BATTLE_FLOW.md), [Combat commands](reference/COMBAT_COMMANDS.
 
 ## Remaining scope and limits
 
-- Automated combat supports bounded explicit damage definitions. Areas,
-  upcasting, healing, conditions, summons and prose-only effects require DM
-  manual resolution; a curated rules catalogue remains separate work.
+- Automated combat supports structured damage and fixed-level healing with
+  explicit targets. Areas, upcasting, conditions, summons and prose-only
+  effects use DM manual resolution. A curated rules catalogue remains separate
+  work.
 - Opportunity attacks have durable server-owned windows and private controller
   prompts. Automated melee reactions use the DM's encounter factions, with
   party and opposition defaults. Non-damage reactions and stepwise movement

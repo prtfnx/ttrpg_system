@@ -165,6 +165,7 @@ def test_apply_damage_absorbs_temp_hp():
     state.combatants[0].temp_hp = 5
     cid = state.combatants[0].combatant_id
     result = CombatEngine.apply_damage('sess1', cid, 8)
+    assert result['damage_dealt'] == 8
     assert result['absorbed'] == 5
     assert result['new_hp'] == 7  # 5 temp absorbed, 3 real damage
 
@@ -346,6 +347,25 @@ def test_execute_attack_hit(two_combatant_state):
     assert result['damage_dealt'] == 8
     assert state.combatants[1].hp == 12
     assert not state.combatants[0].has_action  # action consumed
+
+
+@pytest.mark.parametrize(('trait', 'damage'), [
+    ('damage_resistances', 4), ('damage_immunities', 0), ('damage_vulnerabilities', 16),
+])
+def test_execute_attack_reports_damage_after_defenses(two_combatant_state, trait, damage):
+    state = two_combatant_state
+    attacker, target = state.combatants
+    setattr(target, trait, ['slashing'])
+
+    with patch('service.attack_resolver.AttackResolver') as resolver:
+        resolver.return_value.resolve_attack.return_value = _make_hit(8)
+        result = CombatEngine.execute_attack('s1', attacker.combatant_id, target.combatant_id, 5, '1d8', 'slashing')
+
+    assert result['hit'] is True
+    assert result['damage_roll'] == 8
+    assert result['damage_dealt'] == state.action_log[-1].damage_dealt == damage
+    assert state.action_log[-1].rolls[0]['damage'] == 8
+    assert target.hp == 20 - damage
 
 
 def test_execute_attack_miss(two_combatant_state):

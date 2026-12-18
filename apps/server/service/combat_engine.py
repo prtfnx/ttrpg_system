@@ -324,7 +324,10 @@ class CombatEngine:
             # Apply resistance / immunity / vulnerability
             dt = damage_type.lower()
             if dt and dt in c.damage_immunities:
-                return {'new_hp': c.hp, 'temp_hp': c.temp_hp, 'absorbed': 0, 'defeated': c.is_defeated, 'immune': True}
+                return {
+                    'new_hp': c.hp, 'temp_hp': c.temp_hp, 'absorbed': 0, 'defeated': c.is_defeated,
+                    'damage_dealt': 0, 'immune': True,
+                }
             if dt and dt in c.damage_vulnerabilities:
                 amount = amount * 2
             elif dt and dt in c.damage_resistances:
@@ -340,7 +343,10 @@ class CombatEngine:
                     c.reset_death_saves()
                 if not state.settings.death_saves_enabled or c.is_npc:
                     cls._set_defeated(state, c, True)
-            result: dict = {'new_hp': c.hp, 'temp_hp': c.temp_hp, 'absorbed': absorbed, 'defeated': c.is_defeated}
+            result: dict = {
+                'new_hp': c.hp, 'temp_hp': c.temp_hp, 'absorbed': absorbed, 'defeated': c.is_defeated,
+                'damage_dealt': amount,
+            }
             # Concentration saving throw (Con save, DC = max(10, damage/2))
             if actual > 0 and c.concentration_spell:
                 dc = max(10, math.ceil(actual / 2))
@@ -700,6 +706,7 @@ class CombatEngine:
         damage_result: dict = {}
         if result.hit:
             damage_result = cls.apply_damage(session_id, target_id, result.damage_dealt, damage_type)
+        damage_dealt = damage_result.get('damage_dealt', 0)
 
         # Log for audit / undo
         action = CombatAction(
@@ -714,7 +721,7 @@ class CombatEngine:
             rolls=[{'attack': result.attack_roll.total if result.attack_roll else None,
                     'damage': result.damage_dealt}],
             outcome='hit' if result.hit else 'miss',
-            damage_dealt=result.damage_dealt,
+            damage_dealt=damage_dealt,
             state_before=state_before,
             timestamp=time.time(),
         )
@@ -727,7 +734,7 @@ class CombatEngine:
             'is_fumble': result.is_fumble,
             'attack_roll': result.attack_roll.total if result.attack_roll else None,
             'damage_roll': result.damage_dealt,
-            'damage_dealt': result.damage_dealt,
+            'damage_dealt': damage_dealt,
             'reason': result.reason,
             **damage_result,
         }

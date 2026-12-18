@@ -148,10 +148,11 @@ def apply_combat_action(service, command, context, state, actor_id):
     resolver = AttackResolver(rules)
     result = resolver.resolve_attack(actor, targets[0], action.attack_bonus, action.damage_formula,
                                      action.damage_type, combat=state, table=table)
-    payload = {'hit': result.hit, 'damage': result.damage_dealt, 'attacker': actor_id,
+    payload = {'hit': result.hit, 'damage': 0, 'damage_roll': result.damage_dealt, 'attacker': actor_id,
                'target': targets[0].combatant_id, 'reason': result.reason}
     if result.hit:
-        payload['damage_result'] = service._engine.apply_damage(
+        damage_result = service._engine.apply_damage(
             context.session_code, targets[0].combatant_id, result.damage_dealt, action.damage_type,
         )
+        payload.update(damage=damage_result.get('damage_dealt', 0), damage_result=damage_result)
     return payload

@@ -128,6 +128,20 @@ async def test_movement_waits_without_spending_and_controlled_reaction_completes
     assert mover.movement_remaining == 17.5 and not reactor.has_reaction
 
 
+async def test_opportunity_attack_reports_damage_after_defenses(game, monkeypatch):
+    mover = game[2]
+    mover.damage_resistances = ['slashing']
+    monkeypatch.setattr('service.attack_resolver.AttackResolver.resolve_attack',
+                        lambda *_args, **_kwargs: AttackResult(hit=True, damage_dealt=5))
+    await apply(game, move_payload(game))
+    response = await apply(game, reply(game), game[5]('player', 1), sequence=2)
+
+    result = response.applied[0]['result']
+    assert result['damage_roll'] == 5 and result['damage'] == 2
+    assert result['damage_result']['damage_dealt'] == 2
+    assert mover.hp == 18
+
+
 async def test_two_triggered_reactions_spend_the_budget_until_the_reactors_turn(game, monkeypatch):
     table, state, mover, reactor, _, context = game
     second = Combatant('second', 'second-token', is_npc=True, hp=20, max_hp=20)

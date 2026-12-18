@@ -1,6 +1,7 @@
 from types import SimpleNamespace
 
 import pytest
+from service.combat_engine import CombatEngine
 from service.combatant_factory import CombatantFactory, CombatantFactoryContext, CombatantSourceError
 
 
@@ -18,6 +19,24 @@ def test_saved_character_wins_over_stale_token_and_client_stats(stats, expected)
     result = CombatantFactory().build_payload('token', {'hp': 999, 'max_hp': 999, 'armor_class': 99}, saved_context(stats))
     assert (result['hp'], result['max_hp'], result['armor_class']) == expected
     assert result['controlled_by'] == ['7'] and result['character_id'] == 'hero'
+
+
+@pytest.mark.parametrize('add_later', [False, True])
+def test_saved_zero_speed_keeps_the_encounter_movement_budget_at_zero(monkeypatch, add_later):
+    monkeypatch.setattr(CombatEngine, '_active', {})
+    context = saved_context({'hp': 10, 'maxHp': 20, 'ac': 13, 'speed': 0})
+    payload = CombatantFactory().build_payload('token', {'movement_speed': 90}, context)
+    assert payload['movement_speed'] == 0
+
+    if add_later:
+        CombatEngine.start_combat('session', 'table', [])
+        actor = CombatEngine.add_combatant('session', **payload)
+    else:
+        encounter = CombatEngine.start_combat('session', 'table', [], combatants=[payload])
+        actor = encounter.combatants[0]
+
+    assert actor is not None
+    assert actor.movement_speed == actor.movement_remaining == 0
 
 
 def test_unlinked_token_cannot_borrow_a_client_proposed_character_or_controllers():

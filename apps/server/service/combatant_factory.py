@@ -69,7 +69,7 @@ class CombatantFactory:
         }
         payload['character_id'] = character_id or None
         payload['controlled_by'] = [str(x) for x in payload.get('controlled_by', []) if x is not None]
-        payload['movement_speed'] = float(payload.get('movement_speed', 30) or 30)
+        payload['movement_speed'] = self._float_value(payload.get('movement_speed'), 30.0)
         payload['is_npc'] = bool(payload.get('is_npc', len(payload['controlled_by']) == 0))
         return payload
 

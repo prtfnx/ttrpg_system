@@ -426,6 +426,8 @@ Its saved character link and token controllers override flat client identity hin
 Linked canonical HP/maxHp/AC take priority over stale token projections, including
 zero/null clears. Unlinked tokens retain saved independent stats. Supported explicit
 DM entry overrides still apply to encounter values without editing the source.
+A saved speed of zero gives the actor a movement budget of zero when they
+enter combat.
 
 Missing/archived/invalid linked sources, unknown tokens, unresolved legacy stat
 locations and character lookup outages produce action_rejected before snapshot/

@@ -58,7 +58,8 @@ class CombatEngine:
             for key, value in payload.items()
             if key in cls._COMBATANT_PAYLOAD_FIELDS
         }
-        movement_speed = float(values.get('movement_speed', 30) or 30)
+        speed = values.get('movement_speed')
+        movement_speed = float(speed) if speed is not None and speed != '' else 30.0
         controlled_by = [
             str(value)
             for value in (values.get('controlled_by') or [])

@@ -500,6 +500,11 @@ and has a clear sightline to the attacker. Distance uses the encounter table's
 feet or metre scale. Hostility uses encounter factions. Invisible
 attackers bypass this check, and blinded combatants cannot impose it.
 
+Dodge gives advantage on Dexterity saves and imposes disadvantage on attacks
+from opponents the dodging combatant can see. It ends at the start of that
+combatant's next turn, or sooner if they become incapacitated or their speed
+drops to zero. See the [2014 Dodge rules](https://www.dndbeyond.com/sources/dnd/basic-rules-2014/combat#Dodge).
+
 A prone attacker rolls with disadvantage. A prone target grants melee
 advantage and imposes ranged disadvantage. Automatic critical hits against
 paralyzed or unconscious targets require a melee hit. A selected natural 1

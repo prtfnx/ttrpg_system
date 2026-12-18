@@ -65,8 +65,8 @@ class AttackResolver:
             else:
                 disadvantage = True
 
-        # Dodge: target used Dodge action → attacker has disadvantage
-        if target.is_dodging:
+        if (target.is_dodging and target.can_dodge() and 'blinded' not in target_conds
+                and 'invisible' not in conds and self._attacker_in_sight(attacker, target, table)):
             disadvantage = True
         if attack_type == 'ranged' and combat is not None and table is not None and 'invisible' not in conds:
             if self._has_adjacent_hostile(attacker, combat, table):
@@ -121,10 +121,23 @@ class AttackResolver:
     ) -> SaveResult:
         if bonus is None:
             bonus = combatant.saving_throw_modifier(ability)
-        if ability.strip().lower() in {'dexterity', 'dex'} and source is not None:
+        dexterity_save = ability.strip().lower() in {'dexterity', 'dex'}
+        if dexterity_save and source is not None:
             bonus += COVER_BONUSES.get(self._cover_between(source, combatant, table), 0)
-        roll = DiceEngine.roll(f'1d20{bonus:+d}')
+        formula = f'1d20{bonus:+d}'
+        if dexterity_save and combatant.is_dodging and combatant.can_dodge():
+            roll = DiceEngine.roll_with_advantage(formula)
+        else:
+            roll = DiceEngine.roll(formula)
         return SaveResult(success=roll.total >= dc, roll=roll, dc=dc)
+
+    @staticmethod
+    def _attacker_in_sight(attacker: Combatant, target: Combatant, table: VirtualTable | None) -> bool:
+        if table is None:
+            return True
+        start = combat_token_position(table, target.entity_id)
+        end = combat_token_position(table, attacker.entity_id)
+        return start is not None and end is not None and has_clear_sight(table, start, end, target.entity_id)
 
     def _cover_between(self, source: Combatant, target: Combatant, table: VirtualTable | None) -> str:
         if table is None or self.rules.enforce_cover is False:

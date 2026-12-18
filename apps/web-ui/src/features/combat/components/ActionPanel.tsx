@@ -260,7 +260,7 @@ export function ActionPanel() {
           className={styles.btn}
           disabled={noAction}
           onClick={() => sendCommand('dodge')}
-          title="Dodge: attackers have disadvantage (action)"
+          title="Dodge (action). Disadvantage for attackers you can see. Advantage on Dexterity saves."
         >
           <Shield size={14} aria-hidden /> Dodge
         </button>

@@ -4,6 +4,7 @@ import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '../..'))
 
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
@@ -13,6 +14,7 @@ from core_table.dice import DiceRollResult
 from core_table.session_rules import SessionRules
 from core_table.table import VirtualTable
 from service.attack_resolver import AttackResolver
+from service.combat_engine import CombatEngine
 
 
 @pytest.fixture
@@ -128,6 +130,84 @@ def test_no_dodge_uses_normal_roll(resolver):
         resolver.resolve_attack(attacker, target, attack_bonus=0, damage_formula='1d6')
 
     mock_dis.assert_not_called()
+
+
+@pytest.mark.parametrize(('ability', 'speed', 'condition', 'advantage'), [
+    ('dexterity', 30, None, True),
+    ('DEX', 30, None, True),
+    ('wisdom', 30, None, False),
+    ('dexterity', 0, None, False),
+    ('dexterity', 30, ConditionType.GRAPPLED, False),
+    ('dexterity', 30, ConditionType.INCAPACITATED, False),
+])
+def test_dodge_gives_advantage_to_eligible_dexterity_saves(resolver, ability, speed, condition, advantage):
+    target = make_target(is_dodging=True)
+    target.movement_speed = speed
+    target.movement_remaining = 0
+    if condition is not None:
+        target.conditions.append(ActiveCondition('condition', condition, 'test', 'permanent'))
+
+    with patch('core_table.dice.random.randint', side_effect=[5, 15]):
+        result = resolver.resolve_saving_throw(target, ability, 12)
+
+    assert result.success is advantage
+    assert result.roll is not None
+    assert result.roll.advantage == ('advantage' if advantage else None)
+
+
+@pytest.mark.parametrize(('blinded', 'invisible'), [(True, False), (False, True)])
+def test_dodge_attack_penalty_requires_seeing_the_attacker(resolver, blinded, invisible):
+    attacker = make_attacker(conditions=[
+        ActiveCondition('invisible', ConditionType.INVISIBLE, 'test', 'permanent'),
+    ] if invisible else [])
+    target = make_target(is_dodging=True, conditions=[
+        ActiveCondition('blinded', ConditionType.BLINDED, 'test', 'permanent'),
+    ] if blinded else [])
+
+    with patch('core_table.dice.random.randint', side_effect=lambda _low, high: min(10, high)):
+        result = resolver.resolve_attack(attacker, target, attack_bonus=0, damage_formula='4')
+
+    assert result.attack_roll is not None
+    assert result.attack_roll.advantage == ('advantage' if invisible else None)
+
+
+def test_dodge_attack_penalty_uses_the_defenders_directional_sightline(resolver):
+    attacker, target = make_attacker(), make_target(is_dodging=True)
+    table = VirtualTable('Dodge sight', 500, 500)
+    for combatant, x in [(attacker, 100), (target, 200)]:
+        table.add_entity({'sprite_id': combatant.entity_id, 'position': [x, 100], 'layer': 'tokens'})
+    table.walls['one-way'] = SimpleNamespace(blocks_sight=True, is_door=False, direction='left',
+                                             x1=150, y1=0, x2=150, y2=200)
+
+    with patch('core_table.dice.random.randint', side_effect=lambda _low, high: min(10, high)):
+        blocked = resolver.resolve_attack(attacker, target, 0, '4', table=table)
+        table.walls.clear()
+        visible = resolver.resolve_attack(attacker, target, 0, '4', table=table)
+
+    assert blocked.attack_roll is not None and blocked.attack_roll.advantage is None
+    assert visible.attack_roll is not None and visible.attack_roll.advantage == 'disadvantage'
+
+
+@pytest.mark.parametrize('lost_to', ['grappled', 'incapacitated', 'damage', 'hp_override'])
+def test_dodge_stays_ended_after_recovering_mobility(monkeypatch, lost_to):
+    monkeypatch.setattr(CombatEngine, '_active', {})
+    state = CombatEngine.start_combat('dodge', 'table', [], combatants=[{'entity_id': 'actor', 'hp': 10, 'max_hp': 10}])
+    actor = state.combatants[0]
+    cid = actor.combatant_id
+    CombatEngine.execute_utility('dodge', cid, 'dodge')
+    assert actor.is_dodging
+
+    if lost_to in {'grappled', 'incapacitated'}:
+        CombatEngine.add_condition('dodge', cid, lost_to)
+        CombatEngine.remove_condition('dodge', cid, lost_to)
+    elif lost_to == 'damage':
+        CombatEngine.apply_damage('dodge', cid, 10)
+        CombatEngine.apply_healing('dodge', cid, 10)
+    else:
+        CombatEngine.dm_set_hp('dodge', cid, 0)
+        CombatEngine.dm_set_hp('dodge', cid, 10)
+
+    assert actor.can_dodge() and not actor.is_dodging
 
 
 @pytest.mark.parametrize('attacker_faction,nearby_is_npc,nearby_faction,threat', [

@@ -340,6 +340,7 @@ class CombatEngine:
             previous_hp = c.hp
             c.hp = max(0, previous_hp - actual)
             if actual > 0 and c.hp == 0:
+                c.is_dodging = False
                 if previous_hp > 0 or c.is_stable():
                     c.reset_death_saves()
                 if not state.settings.death_saves_enabled or c.is_npc:
@@ -392,6 +393,7 @@ class CombatEngine:
                 c.reset_death_saves()
                 if c.hp == 0:
                     c.concentration_spell = None
+                    c.is_dodging = False
                 cls._set_defeated(state, c, c.hp <= 0)
                 return True
         return False
@@ -572,6 +574,8 @@ class CombatEngine:
             if combatant.concentration_spell and not combatant.can_act():
                 result['concentration_broken'] = combatant.concentration_spell
                 combatant.concentration_spell = None
+            if combatant.is_dodging and not combatant.can_dodge():
+                combatant.is_dodging = False
             return result
         return {'error': 'Combatant not found'}
 
@@ -770,7 +774,7 @@ class CombatEngine:
         if action_type == 'dash':
             c.movement_remaining += c.movement_speed
         elif action_type == 'dodge':
-            c.is_dodging = True
+            c.is_dodging = c.can_dodge()
         elif action_type == 'disengage':
             c.is_disengaging = True
 

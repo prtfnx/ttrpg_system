@@ -184,6 +184,9 @@ class Combatant:
     def can_move(self) -> bool:
         return self.is_alive() and self.is_conscious() and self.condition_types().isdisjoint(_IMMOBILIZING)
 
+    def can_dodge(self) -> bool:
+        return self.movement_speed > 0 and self.can_move() and self.can_act()
+
     def condition_types(self) -> set[str]:
         return {c.condition_type.value for c in self.conditions}
 

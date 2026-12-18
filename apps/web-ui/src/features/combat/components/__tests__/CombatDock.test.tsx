@@ -1,6 +1,7 @@
 import { useGameStore } from '@/store';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { decodeCombatState } from '../../services/combatStateAdapter';
 import { useCombatStore } from '../../stores/combatStore';
 import { usePlanningStore } from '../../stores/planningStore';
 import { CombatDock } from '../CombatDock';
@@ -29,7 +30,7 @@ vi.mock('../MovementPlanner', () => ({
 }));
 vi.mock('../PlanningQueue', () => ({ PlanningQueue: () => <div>Planned actions</div> }));
 
-const combat = {
+const combat = decodeCombatState({
   combat_id: 'combat-1',
   session_id: 'session-1',
   table_id: 'table-1',
@@ -63,7 +64,7 @@ const combat = {
   started_at: 1,
   settings: {},
   state_hash: 'hash',
-} as never;
+});
 
 beforeEach(() => {
   useCombatStore.setState({ combat: null });
@@ -97,7 +98,7 @@ describe('CombatDock', () => {
   });
 
   it('puts the active actor, initiative, actions, and planning flow in one surface', () => {
-    useCombatStore.setState({ combat });
+    useCombatStore.getState().setCombat(combat);
 
     render(<CombatDock />);
 
@@ -112,6 +113,21 @@ describe('CombatDock', () => {
     expect(screen.getByText('Planned actions')).toBeTruthy();
     expect(screen.getByText('Commit plan')).toBeTruthy();
     expect(screen.queryByText('DM controls')).toBeNull();
+  });
+
+  it('exposes recent healing in a collapsible combat log', () => {
+    if (!combat) throw new Error('Expected an active combat fixture');
+    useCombatStore.getState().setCombat({ ...combat, action_log: [
+      { action_id: 'cast', action_type: 'spell', actor_id: 'combatant-1', target_ids: ['combatant-1'],
+        outcome: 'Mend', healing_done: 4, round_number: 3 },
+    ] });
+    render(<CombatDock />);
+
+    const summary = screen.getByText('Combat log', { selector: 'summary' });
+    expect(summary.closest('details')).not.toHaveAttribute('open');
+    fireEvent.click(summary);
+    expect(summary.closest('details')).toHaveAttribute('open');
+    expect(screen.getByText('+4 HP')).toBeVisible();
   });
 
   it('opens and closes combat setup only from an explicit DM action', () => {
@@ -144,7 +160,7 @@ describe('CombatDock', () => {
   });
 
   it('collapses the combat body without unmounting the dock', () => {
-    useCombatStore.setState({ combat });
+    useCombatStore.getState().setCombat(combat);
     render(<CombatDock />);
 
     fireEvent.click(screen.getByRole('button', { expanded: true }));
@@ -154,7 +170,7 @@ describe('CombatDock', () => {
   });
 
   it('continues only this actor and table movement, preserving other queued actions', () => {
-    useCombatStore.setState({ combat });
+    useCombatStore.getState().setCombat(combat);
     usePlanningStore.setState({ isPlanningMode: true, selectedSpriteId: 'token-1', queue: [
       { id: 'own', action_type: 'move', label: 'Move', sequence_index: 0,
         actor_id: 'combatant-1', table_id: 'table-1', target_x: 40, target_y: 60, cost_ft: 5 },
@@ -169,7 +185,7 @@ describe('CombatDock', () => {
   });
 
   it('starts planning and queues confirmed movement for the active actor', () => {
-    useCombatStore.setState({ combat });
+    useCombatStore.getState().setCombat(combat);
     render(<CombatDock />);
 
     fireEvent.click(screen.getByRole('button', { name: 'Plan turn' }));
@@ -191,7 +207,7 @@ describe('CombatDock', () => {
   });
 
   it('hides a stale movement preview when the turn changes to another token', () => {
-    useCombatStore.setState({ combat });
+    useCombatStore.getState().setCombat(combat);
     const encounter = useCombatStore.getState().combat!;
     const ada = encounter.combatants[0];
     const borin = { ...ada, combatant_id: 'combatant-2', entity_id: 'token-2', name: 'Borin' };
@@ -210,7 +226,7 @@ describe('CombatDock', () => {
 
   it.each([['stunned', false], ['grappled', false], ['incapacitated', true]])(
     'updates the movement preview when the planned actor becomes %s', (condition, canMove) => {
-      useCombatStore.setState({ combat });
+      useCombatStore.getState().setCombat(combat);
       const encounter = useCombatStore.getState().combat!;
       render(<CombatDock />);
       fireEvent.click(screen.getByRole('button', { name: 'Plan turn' }));
@@ -232,7 +248,7 @@ describe('CombatDock', () => {
   );
 
   it.each([0, 1, 2])('uses the full initiative roster when defeated skipping is disabled at index %i', index => {
-    useCombatStore.setState({ combat });
+    useCombatStore.getState().setCombat(combat);
     const current = useCombatStore.getState().combat!;
     const ada = current.combatants[0];
     useCombatStore.setState({ combat: { ...current, settings: { ...current.settings, skip_defeated: false },

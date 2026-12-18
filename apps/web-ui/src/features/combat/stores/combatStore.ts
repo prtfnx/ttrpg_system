@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import type { AvailableCombatActionWire } from '@lib/websocket/combat.generated';
+import type { AvailableCombatActionWire, CombatStateWire } from '@lib/websocket/combat.generated';
 import { getCurrentTurnCombatant } from '../services/combatTurnOrder';
 
 export interface ActiveCondition {
@@ -111,7 +111,7 @@ export interface CombatState {
   round_number: number;
   current_turn_index: number;
   combatants: Combatant[];
-  action_log: unknown[];
+  action_log: NonNullable<CombatStateWire['action_log']>;
   started_at: number | null;
   settings: CombatSettings;
   state_hash: string;

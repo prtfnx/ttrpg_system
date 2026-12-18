@@ -1,26 +1,25 @@
 import { render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it } from 'vitest';
+import { decodeCombatState } from '../../services/combatStateAdapter';
 import { useCombatStore } from '../../stores/combatStore';
 import { CombatLog } from '../CombatLog';
 
-// jsdom doesn't implement scrollIntoView
-Element.prototype.scrollIntoView = () => {};
-
-const withLog = (entries: object[]) =>
-  useCombatStore.setState({ combat: { action_log: entries } as never, isMyTurn: false });
+const withLog = (entries: object[]) => useCombatStore.getState().setCombat(decodeCombatState({
+  combat_id: 'encounter', table_id: 'table', round_number: 3, current_turn_index: 0,
+  combatants: [
+    { combatant_id: 'caster', entity_id: 'caster-token', name: 'Ada' },
+    { combatant_id: 'ally', entity_id: 'ally-token', name: 'Borin' },
+    { combatant_id: 'enemy', entity_id: 'enemy-token', name: 'Cal' },
+  ],
+  action_log: entries,
+}));
 
 beforeEach(() => {
-  // Provide a stable combat object — null causes Zustand selector ?? [] to
-  // return a new array reference on every call, triggering an infinite render loop.
-  withLog([]);
+  useCombatStore.setState({ combat: null });
 });
 
 describe('CombatLog', () => {
   it('shows empty message when no combat', () => {
-    // Can't test null combat directly — null causes selector to return a new
-    // [] reference on every call, which triggers an infinite render loop
-    // in Zustand v5 + React 19 useSyncExternalStore. Test the empty-log path instead.
-    withLog([]);
     render(<CombatLog />);
     expect(screen.getByText(/no actions yet/i)).toBeTruthy();
   });
@@ -31,37 +30,34 @@ describe('CombatLog', () => {
     expect(screen.getByText(/no actions yet/i)).toBeTruthy();
   });
 
-  it('renders actor names from log', () => {
+  it('shows canonical spell and attack entries with the latest action first', () => {
     withLog([
-      { actor_name: 'Gandalf', action_type: 'attack', target_name: 'Orc', round: 1, damage: 10 },
-      { actor_name: 'Legolas', action_type: 'shoot', target_name: 'Troll' },
+      { action_id: 'attack', actor_id: 'ally', action_type: 'attack', target_ids: ['enemy'],
+        round_number: 2, damage_dealt: 8, healing_done: 0, outcome: 'hit' },
+      { action_id: 'cast', actor_id: 'caster', action_type: 'spell', target_ids: ['caster', 'ally'],
+        round_number: 3, damage_dealt: 0, healing_done: 5, outcome: 'Mend' },
     ]);
     render(<CombatLog />);
-    expect(screen.getByText('Gandalf')).toBeTruthy();
-    expect(screen.getByText('Legolas')).toBeTruthy();
+
+    expect(screen.getByText('R3')).toBeVisible();
+    expect(screen.getByText('Ada')).toBeVisible();
+    expect(screen.getByText('Borin')).toBeVisible();
+    expect(screen.getByText('→ Ada, Borin')).toBeVisible();
+    expect(screen.getByText('→ Cal')).toBeVisible();
+    expect(screen.getByText('-8 dmg')).toBeVisible();
+    expect(screen.getByText('+5 HP')).toBeVisible();
+    expect(screen.queryByText('+0 HP')).toBeNull();
+    expect(screen.getAllByText(/^(Mend|hit)$/).map(element => element.textContent)).toEqual(['Mend', 'hit']);
   });
 
-  it('shows round number when provided', () => {
-    withLog([{ actor_name: 'Hero', round: 3 }]);
+  it('renders projected history without fabricating hidden healing totals or showing unknown IDs', () => {
+    withLog([{ action_id: 'cast', actor_id: 'removed-caster', action_type: 'spell',
+      target_ids: ['ally', 'removed-npc'], outcome: 'Mend' }]);
     render(<CombatLog />);
-    expect(screen.getByText('R3')).toBeTruthy();
-  });
 
-  it('shows damage', () => {
-    withLog([{ actor_name: 'Attacker', damage: 8 }]);
-    render(<CombatLog />);
-    expect(screen.getByText(/-8 dmg/i)).toBeTruthy();
-  });
-
-  it('shows healing', () => {
-    withLog([{ actor_name: 'Healer', healing: 5 }]);
-    render(<CombatLog />);
-    expect(screen.getByText(/\+5 hp/i)).toBeTruthy();
-  });
-
-  it('uses ? when actor_name is missing', () => {
-    withLog([{ action_type: 'move' }]);
-    render(<CombatLog />);
-    expect(screen.getByText('?')).toBeTruthy();
+    expect(screen.getByText('Mend')).toBeVisible();
+    expect(screen.getByText('→ Borin')).toBeVisible();
+    expect(screen.queryByText(/removed-/)).toBeNull();
+    expect(screen.queryByText(/HP/)).toBeNull();
   });
 });

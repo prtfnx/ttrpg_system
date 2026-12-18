@@ -7,6 +7,7 @@ import { canMoveInCombat, canTakeCombatAction } from '../services/combatEligibil
 import { useCombatStore } from '../stores/combatStore';
 import { ActionEconomyBar } from './ActionEconomyBar';
 import { ActionPanel } from './ActionPanel';
+import { CombatLog } from './CombatLog';
 import { CommitButton } from './CommitButton';
 import { DMCombatPanel } from './DMCombatPanel';
 import { EncounterBuilder } from './EncounterBuilder';
@@ -157,6 +158,10 @@ export function CombatDock() {
                   <CommitButton />
                 </div>
               </div>
+              <details>
+                <summary>Combat log</summary>
+                <CombatLog />
+              </details>
             </>
           )}
 

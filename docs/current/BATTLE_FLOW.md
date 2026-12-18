@@ -508,8 +508,10 @@ and slot spending follow the saved spell definition.
 DMs can choose **Manual resolution (DM)** to cast a spell with automatic damage
 or healing. Supported cantrips and manual level-zero casts require no spell
 slot. DMs can use typed DM Overrides for other effects. Immediate and planned
-actions use the encounter
-table even when the user is viewing another table. Planned commands without an
+actions use the encounter table even when the user is viewing another table.
+The combat dock's **Combat log** shows recent actions with the latest first.
+Actor and target names come from the visible roster, and healing totals follow
+HP visibility. Planned commands without an
 explicit table inherit the encounter table before the currently viewed table.
 
 See [Combat commands](reference/COMBAT_COMMANDS.md#structured-action-definitions)

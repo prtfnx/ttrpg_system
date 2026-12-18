@@ -9,6 +9,7 @@ from utils.roles import SessionRole, is_dm
 
 
 class CombatStatePresenter:
+    _DAMAGE_TRAIT_FIELDS = frozenset({'damage_immunities', 'damage_resistances', 'damage_vulnerabilities'})
     _NPC_CONDITION_FIELDS = frozenset({'conditions', 'concentration_spell', 'surprised'})
     _NPC_CONDITION_RESULT_FIELDS = _NPC_CONDITION_FIELDS | frozenset({
         'concentration_broken', 'concentration_roll', 'concentration_saved',
@@ -17,7 +18,7 @@ class CombatStatePresenter:
     _PRIVATE_RESULT_FIELDS = frozenset({
         'ai_behavior', 'ai_enabled', 'new_hp', 'spell_slots_remaining', 'state_before', 'temp_hp',
     })
-    _NPC_PRIVATE_FIELDS = {
+    _NPC_PRIVATE_FIELDS = _DAMAGE_TRAIT_FIELDS | {
         'ai_enabled',
         'ai_behavior',
         'actor_actions',
@@ -25,9 +26,6 @@ class CombatStatePresenter:
         'attacks_used_this_action',
         'constitution_modifier',
         'controlled_by',
-        'damage_immunities',
-        'damage_resistances',
-        'damage_vulnerabilities',
         'initiative_modifier',
         'save_modifiers',
         'spell_attack_bonus',
@@ -319,8 +317,11 @@ class CombatStatePresenter:
             subject_id = result.get('combatant_id', actor_id)
         subject = visible_combatants.get(str(subject_id), {})
 
-        if action_type == 'dm_override' and 'spell_slots' not in subject:
-            result.pop('slots_remaining', None)
+        if action_type == 'dm_override':
+            if 'spell_slots' not in subject:
+                result.pop('slots_remaining', None)
+            for field in CombatStatePresenter._DAMAGE_TRAIT_FIELDS.difference(subject):
+                result.pop(field, None)
         if 'hp' not in subject:
             result.pop('hp', None)
             if action_type == 'roll_death_save':

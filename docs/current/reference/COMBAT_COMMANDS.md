@@ -331,7 +331,9 @@ projection also filters action results, history and the final encounter
 snapshot. Public attack results omit details for hidden targets. Public spell
 results include only visible targets and apply the concentration setting to
 each NPC target. Legacy concentration results with no target ID and remaining
-NPC slot totals are DM-only. Exact healing amounts follow HP visibility.
+NPC slot totals are DM-only. Damage trait lists for NPCs are DM-only in
+both encounter state and override results. Exact healing amounts follow HP
+visibility.
 Public history omits damage totals and rolls for actions that included a
 hidden target.
 

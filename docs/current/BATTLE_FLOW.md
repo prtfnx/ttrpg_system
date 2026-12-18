@@ -148,6 +148,11 @@ reason.
 The DM combat panel uses `ai_action` to ask for advice for an eligible NPC.
 The matching `ai_suggestion` appears in the panel for DM review.
 
+Select a combatant to edit their saved resistances, vulnerabilities, and
+immunities. **Save damage traits** sends only the changed lists, bound to the
+displayed encounter and version. Clear a field to remove that list. Selecting
+another combatant opens their saved values.
+
 `COVER_ZONES_SYNC` remains a read/sync message. Cover-zone writes use
 `combat_command`.
 

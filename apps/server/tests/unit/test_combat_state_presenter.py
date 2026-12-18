@@ -351,6 +351,21 @@ def test_attack_outcomes_for_unseen_targets_are_private(action_type, field):
 
 
 @pytest.mark.parametrize('role', ['player', 'spectator'])
+def test_damage_trait_override_results_match_actor_visibility(role):
+    state = _state()
+    traits = {'damage_resistances': ['acid'], 'damage_vulnerabilities': ['cold'], 'damage_immunities': ['fire']}
+    context = {'applied': [
+        {'actor_id': actor_id, 'action_type': 'dm_override', 'result': {'combatant_id': actor_id, **traits}}
+        for actor_id in ['npc-1', 'pc-1']
+    ]}
+
+    public = CombatStatePresenter.message_for_client(state, role, 7, context)
+    assert public['applied'][0]['result'] == {'combatant_id': 'npc-1'}
+    assert public['applied'][1]['result'] == {'combatant_id': 'pc-1', **traits}
+    assert CombatStatePresenter.message_for_client(state, 'owner', 7, context)['applied'] == context['applied']
+
+
+@pytest.mark.parametrize('role', ['player', 'spectator'])
 @pytest.mark.parametrize(('source_index', 'expected_id'), [(0, None), (1, 'pc-1'), (2, 'npc-1')])
 def test_hidden_turns_do_not_shift_the_visible_current_actor(role, source_index, expected_id):
     state = _state()

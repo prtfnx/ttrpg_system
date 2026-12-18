@@ -2,9 +2,9 @@ import { useGameStore } from '@/store';
 import type { Character, Sprite } from '@/types';
 import { isDM } from '@features/session/types/roles';
 import { isValidUUID } from '@lib/websocket';
-import { useId, useMemo, useState } from 'react';
-import { useCombatCommands, type CombatantReferenceInput } from '../hooks/useCombatCommands';
-import { useCombatStore } from '../stores/combatStore';
+import { Fragment, useId, useMemo, useState } from 'react';
+import { useCombatCommands, type CombatantReferenceInput, type DMOverrideInput } from '../hooks/useCombatCommands';
+import { useCombatStore, type Combatant } from '../stores/combatStore';
 import styles from './DMCombatPanel.module.css';
 import { AIControlPanel } from './AIControlPanel';
 import { DMEnvironmentPanel } from './DMEnvironmentPanel';
@@ -193,6 +193,50 @@ function ReactionFactionEditor({ current, defaultFaction, disabled, onSave }: {
   );
 }
 
+type DamageTraitUpdates = Pick<DMOverrideInput, 'resistances' | 'vulnerabilities' | 'immunities'>;
+
+function DamageTraitsEditor({ combatant, disabled, onSave }: {
+  combatant: Combatant;
+  disabled: boolean;
+  onSave: (changes: DamageTraitUpdates) => void;
+}) {
+  const id = useId();
+  const [draft, setDraft] = useState<Partial<Record<keyof DamageTraitUpdates, string>>>({});
+  const fields = [
+    { key: 'resistances', label: 'Resistances (comma-separated damage types)', saved: combatant.damage_resistances },
+    { key: 'vulnerabilities', label: 'Vulnerabilities', saved: combatant.damage_vulnerabilities },
+    { key: 'immunities', label: 'Immunities', saved: combatant.damage_immunities },
+  ] as const;
+  const changes: DamageTraitUpdates = {};
+  for (const { key, saved } of fields) {
+    if (draft[key] === undefined) continue;
+    const parsed = draft[key].split(',').map(type => type.trim().toLowerCase()).filter(Boolean);
+    if (JSON.stringify(parsed) !== JSON.stringify(saved ?? [])) changes[key] = parsed;
+  }
+  const canSave = !disabled && Object.keys(changes).length > 0;
+
+  return (
+    <form className={styles.section} onSubmit={event => {
+      event.preventDefault();
+      if (canSave) onSave(changes);
+    }}>
+      {fields.map(({ key, label, saved }) => (
+        <Fragment key={key}>
+          <label className={styles.label} htmlFor={`${id}-${key}`}>{label}</label>
+          <input
+            id={`${id}-${key}`}
+            className={styles.input}
+            value={draft[key] ?? saved?.join(', ') ?? ''}
+            onChange={event => setDraft({ ...draft, [key]: event.target.value })}
+            disabled={disabled}
+          />
+        </Fragment>
+      ))}
+      <button className={styles.btn} type="submit" disabled={!canSave}>Save damage traits</button>
+    </form>
+  );
+}
+
 export function DMCombatPanel({ onCancelSetup }: { onCancelSetup?: () => void } = {}) {
   const combat = useCombatStore((s) => s.combat);
   const role = useGameStore((s) => s.sessionRole);
@@ -210,9 +254,6 @@ export function DMCombatPanel({ onCancelSetup }: { onCancelSetup?: () => void } 
   const [damageValue, setDamageValue] = useState('');
   const [conditionType, setConditionType] = useState('poisoned');
   const [conditionDuration, setConditionDuration] = useState('1');
-  const [resistField, setResistField] = useState('');
-  const [vulnField, setVulnField] = useState('');
-  const [immuneField, setImmuneField] = useState('');
   const [surprisedIds, setSurprisedIds] = useState<string[]>([]);
   const [combatantAddStatus, setCombatantAddStatus] = useState('');
 
@@ -291,18 +332,6 @@ export function DMCombatPanel({ onCancelSetup }: { onCancelSetup?: () => void } 
       actorId: selectedId,
       overrideType: 'remove_condition',
       conditionType: conditionTypeToRemove,
-    });
-  };
-
-  const setResistances = () => {
-    if (!selectedId) return;
-    const toList = (s: string) => s.split(',').map((x) => x.trim().toLowerCase()).filter(Boolean);
-    sendDMOverride({
-      actorId: selectedId,
-      overrideType: 'set_damage_traits',
-      resistances: toList(resistField),
-      vulnerabilities: toList(vulnField),
-      immunities: toList(immuneField),
     });
   };
 
@@ -493,15 +522,19 @@ export function DMCombatPanel({ onCancelSetup }: { onCancelSetup?: () => void } 
         ))}
       </div>
 
-      <div className={styles.section}>
-        <label className={styles.label} htmlFor="combat-resistances">Resistances (comma-separated damage types)</label>
-        <input id="combat-resistances" className={styles.input} placeholder="fire, cold..." value={resistField} onChange={(e) => setResistField(e.target.value)} />
-        <label className={styles.label} htmlFor="combat-vulnerabilities">Vulnerabilities</label>
-        <input id="combat-vulnerabilities" className={styles.input} placeholder="thunder..." value={vulnField} onChange={(e) => setVulnField(e.target.value)} />
-        <label className={styles.label} htmlFor="combat-immunities">Immunities</label>
-        <input id="combat-immunities" className={styles.input} placeholder="poison..." value={immuneField} onChange={(e) => setImmuneField(e.target.value)} />
-        <button className={styles.btn} onClick={setResistances}>Set</button>
-      </div>
+      {selectedCombatant && (
+        <DamageTraitsEditor
+          key={JSON.stringify([
+            combat.combat_id, selectedId, selectedCombatant.damage_resistances,
+            selectedCombatant.damage_vulnerabilities, selectedCombatant.damage_immunities,
+          ])}
+          combatant={selectedCombatant}
+          disabled={stateVersion === undefined}
+          onSave={changes => sendDMOverride({
+            actorId: selectedCombatant.combatant_id, overrideType: 'set_damage_traits', ...changes,
+          }, { combat_id: combat.combat_id, expected_state_version: stateVersion })}
+        />
+      )}
 
       <div className={styles.section}>
         <h4 className={styles.label}>Surprise Round - mark surprised</h4>

@@ -649,31 +649,56 @@ describe('DMCombatPanel - conditions', () => {
   });
 });
 
-describe('DMCombatPanel - resistances', () => {
-  beforeEach(() => useCombatStore.setState({ combat: mockCombat }));
+describe('DMCombatPanel - damage traits', () => {
+  beforeEach(() => useCombatStore.setState({ combat: { ...mockCombat, combatants: [
+    { ...mockCombat.combatants[0], damage_resistances: ['acid'], damage_vulnerabilities: ['cold'],
+      damage_immunities: ['poison'] },
+    { ...mockCombat.combatants[1], damage_resistances: ['fire'] },
+  ] } }));
 
-  it('sets parsed damage traits through a canonical DM override', async () => {
+  it('seeds saved traits and sends only the changed field with the current combat version', async () => {
+    const user = userEvent.setup();
+    render(<DMCombatPanel />);
+    await user.selectOptions(screen.getAllByRole('combobox')[0], 'c1');
+    const resistance = screen.getByLabelText(/resistances/i);
+    const save = screen.getByRole('button', { name: 'Save damage traits' });
+    expect(resistance).toHaveValue('acid');
+    expect(screen.getByLabelText('Vulnerabilities')).toHaveValue('cold');
+    expect(screen.getByLabelText('Immunities')).toHaveValue('poison');
+    expect(save).toBeDisabled();
+
+    await user.clear(resistance);
+    await user.type(resistance, ' Fire, lightning ');
+    await user.click(save);
+
+    const message = mockSendMessage.mock.lastCall?.[0];
+    expect(message.data).toMatchObject({
+      combat_id: mockCombat.combat_id,
+      expected_state_version: mockCombat.state_version,
+      commands: [{ actor_id: 'c1', override_type: 'set_damage_traits', resistances: ['fire', 'lightning'] }],
+    });
+    expect(message.data.commands[0].vulnerabilities).toBeUndefined();
+    expect(message.data.commands[0].immunities).toBeUndefined();
+  });
+
+  it('resets the editor on actor change and sends an explicit removal', async () => {
     const user = userEvent.setup();
     render(<DMCombatPanel />);
     const select = screen.getAllByRole('combobox')[0];
     await user.selectOptions(select, 'c1');
-    const resistInput = screen.getByPlaceholderText(/fire, cold/i);
-    await user.type(resistInput, 'fire, cold');
-    const setBtn = screen.getAllByRole('button', { name: /^set$/i });
-    // The resistance Set button is the last "Set" button
-    await user.click(setBtn[setBtn.length - 1]);
-    expect(mockSendMessage).toHaveBeenCalledWith(
-      expect.objectContaining({
-        type: 'combat_command',
-        data: expect.objectContaining({
-          commands: [expect.objectContaining({
-            actor_id: 'c1',
-            override_type: 'set_damage_traits',
-            resistances: ['fire', 'cold'],
-          })],
-        }),
-      })
-    );
+    await user.clear(screen.getByLabelText('Immunities'));
+
+    await user.selectOptions(select, 'c2');
+    const resistance = screen.getByLabelText(/resistances/i);
+    const save = screen.getByRole('button', { name: 'Save damage traits' });
+    expect(resistance).toHaveValue('fire');
+    expect(save).toBeDisabled();
+
+    await user.clear(resistance);
+    await user.click(save);
+    expect(mockSendMessage.mock.lastCall?.[0].data.commands[0]).toMatchObject({
+      actor_id: 'c2', override_type: 'set_damage_traits', resistances: [],
+    });
   });
 });
 

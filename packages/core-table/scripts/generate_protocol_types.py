@@ -7,7 +7,7 @@ import json
 import re
 from pathlib import Path
 
-from protocol_payload_types import combat_payload_types
+from protocol_payload_types import CHAT_MODERATION_PAYLOADS, COMBAT_PAYLOADS, payload_types
 
 PACKAGE_ROOT = Path(__file__).resolve().parents[1]
 REPOSITORY_ROOT = PACKAGE_ROOT.parents[1]
@@ -111,10 +111,7 @@ def main() -> int:
     args = parser.parse_args()
 
     entries = _load_message_types()
-    payload_target = TYPESCRIPT_TARGET.with_name("combat.generated.ts")
-    payload_newline = "\r\n" if payload_target.exists() and b"\r\n" in payload_target.read_bytes() else "\n"
     targets = {
-        payload_target: combat_payload_types(json.loads(SCHEMA_PATH.read_text(encoding="utf-8")), newline=payload_newline),
         PYTHON_TARGET: _replace_region(
             PYTHON_TARGET,
             PYTHON_BEGIN,
@@ -134,6 +131,14 @@ def main() -> int:
         PACKAGE_ROOT / "core_table" / "text_sprite.schema.generated.json": TEXT_SCHEMA_PATH.read_bytes(),
         REPOSITORY_ROOT / "apps" / "web-ui" / "src" / "features" / "canvas" / "components" / "TextSprite" / "text_sprite.schema.generated.json": TEXT_SCHEMA_PATH.read_bytes(),
     }
+    schema = json.loads(SCHEMA_PATH.read_text(encoding="utf-8"))
+    for filename, family, payloads in [
+        ("combat.generated.ts", "Combat", COMBAT_PAYLOADS),
+        ("chatModeration.generated.ts", "ChatModeration", CHAT_MODERATION_PAYLOADS),
+    ]:
+        path = TYPESCRIPT_TARGET.with_name(filename)
+        newline = "\r\n" if path.exists() and b"\r\n" in path.read_bytes() else "\n"
+        targets[path] = payload_types(schema, family, payloads, newline=newline)
 
     stale = [
         path

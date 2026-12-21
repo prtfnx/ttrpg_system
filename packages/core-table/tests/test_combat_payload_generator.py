@@ -5,7 +5,11 @@ from copy import deepcopy
 from pathlib import Path
 
 import pytest
-from scripts.protocol_payload_types import combat_payload_types
+from scripts.protocol_payload_types import CHAT_MODERATION_PAYLOADS, COMBAT_PAYLOADS, payload_types
+
+
+def combat_payload_types(schema, *, newline="\n"):
+    return payload_types(schema, "Combat", COMBAT_PAYLOADS, newline=newline)
 
 
 def schema():
@@ -38,7 +42,7 @@ def test_payload_generation_refuses_a_message_family_pointing_at_another_definit
 def test_payload_generation_refuses_unhandled_schema_constructs():
     canonical = schema()
     canonical["$defs"]["CombatCommandEnvelope"] = {"allOf": [{"type": "object"}]}
-    with pytest.raises(ValueError, match="Unsupported combat payload schema"):
+    with pytest.raises(ValueError, match="Unsupported payload schema"):
         combat_payload_types(canonical)
 
 
@@ -49,3 +53,11 @@ def test_payload_generation_preserves_windows_checkout_line_endings():
     assert b"\r\n" not in unix
     assert windows == unix.replace(b"\n", b"\r\n")
     assert windows.replace(b"\r\n", b"\n") == unix
+
+
+def test_chat_moderation_payloads_include_the_persisted_row_and_nullable_authors():
+    generated = payload_types(schema(), "ChatModeration", CHAT_MODERATION_PAYLOADS).decode()
+    assert '"chat_moderation": ChatModerationData;' in generated
+    assert '"message": ModeratedChatRow;' in generated
+    assert '"user_id": number | null;' in generated
+    assert 'export type ChatModerationAction = "redact" | "delete";' in generated

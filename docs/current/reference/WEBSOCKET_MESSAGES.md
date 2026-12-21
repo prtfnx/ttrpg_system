@@ -293,7 +293,21 @@ Common families include:
   `cover_zones_sync`, `attack_preview_result`, `ai_suggestion`,
   opportunity-attack messages.
 - Encounters: `encounter_state`, `encounter_result`.
-- Chat: `chat`, `chat_confirmation`.
+- Chat messages include `chat`, `chat_confirmation`, and `chat_moderation`.
+
+### Chat moderation
+
+Send `chat_moderate` with the persisted `message_id`, an `action` of
+`redact` or `delete`, and an optional `reason`. A player may redact their
+own message. A DM or co-DM may delete messages and must give a reason when
+moderating another user's message. The handler limits the trimmed reason to
+500 characters.
+
+The `chat_moderation` reply and broadcast carry the settled action and the
+persisted row with replacement text. The schema checks that the action,
+replacement text, and deletion or redaction flag agree. The browser replaces
+the row by its persisted ID. Whisper events use the same recipient scope as
+the original whisper. See [Chat](../features/CHAT.md).
 
 ## Browser protocol owner
 

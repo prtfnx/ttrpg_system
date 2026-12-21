@@ -4,7 +4,7 @@ Audience: contributors reviewing server, React and Rust/WASM correctness.
 
 Status: current.
 
-Last source audit: 2026-12-09
+Last source audit: 2026-12-21 (combat and chat moderation)
 
 The 17 November review found 20 concrete defects across command authority,
 state restoration, movement, public state projection and rendering. The table
@@ -58,6 +58,11 @@ Read [Battle flow](BATTLE_FLOW.md), [Combat commands](reference/COMBAT_COMMANDS.
 [Engine](RUST_WASM_ENGINE.md) for the maintained behavior contracts.
 
 ## Remaining scope and limits
+
+All 20 original findings have implemented corrections. Further protocol work
+covers message families incrementally. Combat and chat moderation have
+generated browser payload types. Chat history, delivery confirmations, and
+other families still use generic browser message data in some paths.
 
 - Automated combat supports structured damage and fixed-level healing with
   explicit targets. Areas, upcasting, conditions, summons and prose-only
@@ -351,3 +356,26 @@ encounter and private to DMs. Older encounters use the party and opposition
 defaults, and existing request receipts keep their original identity.
 Reaction discovery reuses one detached scene and checks attacks with the same
 reach together.
+
+## Structured spells and combat results, 17-21 December 2026
+
+Saved healing spells resolve once per cast against explicit living targets.
+Immediate casts and recovered plans use the same action reference. The server
+caps healing at each target's maximum HP and spends the configured slot.
+Attack and spell results and the combat log respect recipient visibility.
+Damage results distinguish the roll, the amount after a save, and damage
+after the target's defenses. DM edits preserve existing damage traits.
+
+Concentration uses damage after defenses, including damage absorbed by
+temporary HP. Reaching zero HP or becoming incapacitated ends concentration.
+Zero movement speed survives encounter creation. Partial cover and Dodge
+affect eligible Dexterity saves. Paralyzed, petrified, stunned, and unconscious
+targets automatically fail Strength and Dexterity saves. See
+[Combat commands](reference/COMBAT_COMMANDS.md) for the resolution order.
+
+## Chat moderation protocol, 21 December 2026
+
+The server and browser validate moderation requests and events against the
+shared schema. The browser uses generated moderation payload types when
+sending a request and replacing the displayed message. The event retains
+the persisted message ID, including when the original author ID is null.

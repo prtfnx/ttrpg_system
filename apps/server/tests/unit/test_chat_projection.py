@@ -32,12 +32,26 @@ def test_legacy_json_cannot_break_history(payload):
 
 
 def test_only_separately_persisted_server_event_is_presented_as_a_roll():
-    item = row(system_event_json=json.dumps({'schemaVersion': 1, 'type': 'character_roll', 'payload': {'total': 12}}))
+    event = {'schemaVersion': 1, 'type': 'character_roll', 'actor': {'user_id': 2, 'username': 'Alice'},
+             'payload': {'character_id': 'hero', 'character_name': 'Hero', 'user_id': 2, 'roll_type': 'attack',
+                         'skill': 'melee', 'modifier': 2, 'die_roll': 10, 'total': 12, 'advantage': False,
+                         'disadvantage': False, 'description': 'Attack'}}
+    item = row(system_event_json=json.dumps(event))
     assert item.to_dict()['system_event']['payload']['total'] == 12
     assert item.to_dict()['kind'] == 'system'
     item.redacted_at = datetime(2026, 11, 24)
     result = item.to_dict()
     assert result['text'] == '[message redacted]'
+    assert 'system_event' not in result and 'kind' not in result
+
+
+@pytest.mark.parametrize('event', [
+    {'schemaVersion': 1, 'type': 'character_roll', 'payload': {'total': 12}},
+    {'schemaVersion': 2, 'type': 'character_roll'}, [],
+])
+def test_incomplete_saved_roll_metadata_keeps_its_plain_history_row(event):
+    result = row(system_event_json=json.dumps(event)).to_dict()
+    assert result['text'] == 'Saved text'
     assert 'system_event' not in result and 'kind' not in result
 
 

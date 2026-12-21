@@ -8,6 +8,7 @@ import uuid
 from datetime import UTC, datetime
 from typing import Optional
 
+from core_table.protocol import is_character_roll_event
 from sqlalchemy import (
     JSON,
     BigInteger,
@@ -903,7 +904,7 @@ class ChatMessage(Base):
             if self.system_event_json:
                 try:
                     event = json.loads(self.system_event_json)
-                    if isinstance(event, dict) and event.get("schemaVersion") == 1 and event.get("type") == "character_roll":
+                    if is_character_roll_event(event):
                         message.update(kind="system", system_event=event)
                 except (TypeError, ValueError):
                     pass

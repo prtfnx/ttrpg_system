@@ -20,6 +20,15 @@ def _message_validator() -> Draft202012Validator:
     return Draft202012Validator(schema, format_checker=FormatChecker())
 
 
+@lru_cache(maxsize=1)
+def _character_roll_event_validator() -> Draft202012Validator:
+    return _message_validator().evolve(schema={"$ref": "#/$defs/characterRollSystemEvent"})
+
+
+def is_character_roll_event(value: object) -> bool:
+    return _character_roll_event_validator().is_valid(value)
+
+
 # BEGIN GENERATED MESSAGE TYPES - run packages/core-table/scripts/generate_protocol_types.py
 class MessageType(enum.Enum):
     PING = "ping"

@@ -25,7 +25,7 @@ export interface ChatMessage {
   client_operation_id?: string;
   server_cursor?: number;
   user: string;
-  user_id?: number;
+  user_id?: number | null;
   text: string;
   timestamp: number;
   tooltip?: string;
@@ -33,10 +33,10 @@ export interface ChatMessage {
   recipient_user_id?: number;
   redacted?: boolean;
   redacted_at?: string;
-  redacted_by_user_id?: number;
+  redacted_by_user_id?: number | null;
   deleted?: boolean;
   deleted_at?: string;
-  deleted_by_user_id?: number;
+  deleted_by_user_id?: number | null;
   moderation_reason?: string;
   kind?: 'system';
   system_event?: CharacterRollSystemEvent;

@@ -269,6 +269,29 @@ describe('useChatWebSocket', () => {
       ]);
     });
 
+    it('sends a moderation request and replaces a row only with a matching server event', () => {
+      const protocol = makeProtocol(true);
+      vi.mocked(useOptionalProtocol).mockReturnValue({ protocol } as unknown as ReturnType<typeof useOptionalProtocol>);
+      const { result } = renderHook(() => useChatWebSocket('ws://test', 'Bob'));
+      const row = { id: 'server-1', client_operation_id: 'op', server_cursor: 1, user: 'Former player',
+        user_id: null, text: 'original', timestamp: 1, channel: 'public' as const };
+      act(() => {
+        useChatStore.getState().addMessage(row);
+        result.current.moderateMessage(row.id, 'delete', '  Duplicate  ');
+      });
+      expect(protocol.sendMessage).toHaveBeenCalledWith(expect.objectContaining({
+        type: MessageType.CHAT_MODERATE, data: { message_id: row.id, action: 'delete', reason: 'Duplicate' },
+      }));
+
+      const handler = protocol.registerHandler.mock.calls.find(([type]) => type === MessageType.CHAT_MODERATION)![1];
+      const deleted = { ...row, text: '[message deleted]', deleted: true, deleted_by_user_id: null };
+      const event = { type: MessageType.CHAT_MODERATION, data: { action: 'delete', message: deleted } };
+      act(() => handler({ ...event, data: { action: 'redact', message: deleted } }));
+      expect(useChatStore.getState().messages).toEqual([row]);
+      act(() => handler(event));
+      expect(useChatStore.getState().messages).toEqual([{ ...deleted, deliveryStatus: 'sent' }]);
+    });
+
     it('shares one transport binding between simultaneous chat surfaces', () => {
       const protocol = makeProtocol(true);
       vi.mocked(useOptionalProtocol).mockReturnValue({ protocol } as unknown as ReturnType<typeof useOptionalProtocol>);

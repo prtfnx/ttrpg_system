@@ -1,6 +1,7 @@
 import { useOptionalProtocol } from '@lib/api';
 import type { Message, MessageHandler, WebClientProtocol } from '@lib/websocket';
-import { createMessage, MessageType } from '@lib/websocket';
+import { createMessage, isChatModerationEvent, MessageType } from '@lib/websocket';
+import type { ChatModerateData, ChatModerationAction } from '@lib/websocket/chatModeration.generated';
 import { useCallback, useEffect } from 'react';
 import type { ChatMessage } from '../chatStore';
 import { useChatStore } from '../chatStore';
@@ -64,13 +65,8 @@ function attachProtocol(protocol: WebClientProtocol): () => void {
     }
   };
   const moderationHandler: MessageHandler = (message: Message) => {
-    const moderated = message.data?.message;
-    if (moderated) {
-      useChatStore.getState().addMessage({
-        ...(moderated as ChatMessage),
-        deliveryStatus: 'sent',
-      });
-    }
+    if (!isChatModerationEvent(message)) return;
+    useChatStore.getState().addMessage({ ...message.data.message, deliveryStatus: 'sent' });
   };
   const errorHandler: MessageHandler = (message: Message) => {
     const operationId = message.correlation_id;
@@ -186,7 +182,7 @@ export function useChatWebSocket(_url: string, user: string) {
 
   const moderateMessage = useCallback((
     messageId: string,
-    action: 'redact' | 'delete',
+    action: ChatModerationAction,
     reason?: string,
   ) => {
     if (!protocol?.isConnected()) return;
@@ -194,7 +190,7 @@ export function useChatWebSocket(_url: string, user: string) {
       message_id: messageId,
       action,
       ...(reason?.trim() ? { reason: reason.trim() } : {}),
-    }));
+    } satisfies ChatModerateData));
   }, [protocol]);
 
   return {

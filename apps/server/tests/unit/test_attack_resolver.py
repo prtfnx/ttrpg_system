@@ -105,6 +105,30 @@ def test_saving_throw_failure(resolver):
     assert not result.success
 
 
+@pytest.mark.parametrize('condition', [
+    ConditionType.PARALYZED, ConditionType.PETRIFIED, ConditionType.STUNNED, ConditionType.UNCONSCIOUS,
+])
+@pytest.mark.parametrize('ability', ['STR', 'strength', 'dex', 'Dexterity'])
+def test_condition_automatically_fails_physical_save_without_rolling(resolver, condition, ability):
+    target = make_target(conditions=[ActiveCondition('status', condition, 'dm', 'permanent')])
+    with patch('core_table.dice.random.randint', side_effect=AssertionError('Unexpected die roll')):
+        result = resolver.resolve_saving_throw(target, ability, dc=10, bonus=100)
+    assert not result.success
+    assert result.roll is None
+    assert result.dc == 10
+
+
+@pytest.mark.parametrize(('condition', 'ability'), [
+    (ConditionType.STUNNED, 'wisdom'), (ConditionType.INCAPACITATED, 'strength'),
+])
+def test_unaffected_saves_still_roll(resolver, condition, ability):
+    target = make_target(conditions=[ActiveCondition('status', condition, 'dm', 'permanent')])
+    with patch('core_table.dice.random.randint', return_value=10):
+        result = resolver.resolve_saving_throw(target, ability, dc=10)
+    assert result.success
+    assert result.roll is not None and result.roll.total == 10
+
+
 def test_dodge_applies_disadvantage(resolver):
     """Attacking a dodging target should roll with disadvantage."""
     attacker = make_attacker()

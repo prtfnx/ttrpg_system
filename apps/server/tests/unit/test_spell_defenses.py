@@ -1,5 +1,6 @@
 import pytest
 from core_table.combat import Combatant, CombatPhase, CombatState
+from core_table.conditions import ActiveCondition, ConditionType
 from core_table.session_rules import SessionRules
 from core_table.table import CoverZone, VirtualTable
 from service.attack_resolver import AttackResolver
@@ -114,6 +115,31 @@ def test_spell_save_uses_partial_cover_per_target(monkeypatch, tier, ability, en
 
     assert [entry['saved'] for entry in result['damage_results']] == [covered_saves, False]
     assert [target.hp for target in targets] == [16 if covered_saves else 12, 12]
+
+
+@pytest.mark.parametrize('save_half', [False, True])
+def test_stunned_target_takes_full_spell_damage_before_resistance(monkeypatch, save_half):
+    monkeypatch.setattr('core_table.dice.random.randint', lambda _low, _high: 20)
+    caster = Combatant(combatant_id='caster', entity_id='caster')
+    stunned = Combatant(combatant_id='stunned', entity_id='stunned', hp=20, max_hp=20,
+                        damage_resistances=['fire'],
+                        conditions=[ActiveCondition('status', ConditionType.STUNNED, 'dm', 'permanent')])
+    other = Combatant(combatant_id='other', entity_id='other', hp=20, max_hp=20)
+    state = CombatState(combat_id='saves', session_id='saves', table_id='table', phase=CombatPhase.ACTIVE,
+                        combatants=[caster, stunned, other])
+    monkeypatch.setitem(CombatEngine._active, 'saves', state)
+
+    result = CombatEngine.execute_spell('saves', 'caster', 'Flame', 0, ['stunned', 'other'], damage_formula='8',
+                                        effect='saving_throw', damage_type='fire', save_ability='dex',
+                                        save_dc=10, save_half=save_half)
+
+    other_damage = 4 if save_half else 0
+    assert result['damage_results'] == [
+        {'target_id': 'stunned', 'saved': False, 'damage_before_defenses': 8, 'damage': 4},
+        {'target_id': 'other', 'saved': True, 'damage_before_defenses': other_damage, 'damage': other_damage},
+    ]
+    assert (stunned.hp, other.hp) == (16, 20 - other_damage)
+    assert state.action_log[-1].damage_dealt == 4 + other_damage
 
 
 def test_spell_damage_totals_sum_visible_and_resisted_targets_in_the_saved_history(monkeypatch):

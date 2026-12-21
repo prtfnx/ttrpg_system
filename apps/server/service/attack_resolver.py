@@ -119,9 +119,14 @@ class AttackResolver:
         source: Combatant | None = None,
         table: VirtualTable | None = None,
     ) -> SaveResult:
+        ability_name = ability.strip().lower()
+        if ability_name in {'str', 'strength', 'dex', 'dexterity'} and any(
+            condition.effects().get('auto_fail_str_dex') for condition in combatant.conditions
+        ):
+            return SaveResult(success=False, dc=dc)
         if bonus is None:
             bonus = combatant.saving_throw_modifier(ability)
-        dexterity_save = ability.strip().lower() in {'dexterity', 'dex'}
+        dexterity_save = ability_name in {'dexterity', 'dex'}
         if dexterity_save and source is not None:
             bonus += COVER_BONUSES.get(self._cover_between(source, combatant, table), 0)
         formula = f'1d20{bonus:+d}'

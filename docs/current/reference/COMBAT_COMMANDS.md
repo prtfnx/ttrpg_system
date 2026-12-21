@@ -500,6 +500,10 @@ and has a clear sightline to the attacker. Distance uses the encounter table's
 feet or metre scale. Hostility uses encounter factions. Invisible
 attackers bypass this check, and blinded combatants cannot impose it.
 
+Paralyzed, petrified, stunned, and unconscious targets automatically fail
+Strength and Dexterity saves. The server skips the save roll and applies the
+failed-save damage before resolving the target's damage defenses.
+
 Dodge gives advantage on Dexterity saves and imposes disadvantage on attacks
 from opponents the dodging combatant can see. It ends at the start of that
 combatant's next turn, or sooner if they become incapacitated or their speed

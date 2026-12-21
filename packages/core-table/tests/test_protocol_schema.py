@@ -18,6 +18,24 @@ def test_chat_moderation_request_uses_the_persisted_message_id(action):
             Message.from_dict({'type': 'chat_moderate', 'data': {**data, **invalid}})
 
 
+def test_chat_history_validates_every_persisted_row_and_preserves_client_send_shapes():
+    row = {'id': 'id', 'client_operation_id': 'op', 'server_cursor': 3, 'user': 'Unknown',
+           'user_id': None, 'channel': 'public', 'timestamp': 0, 'text': 'Old message'}
+    page = {'messages': [row], 'count': 1, 'requested_count': 30, 'next_cursor': None, 'session_id': 'session'}
+    assert Message.from_dict({'type': 'chat', 'data': page}).data == page
+    for change in [{'messages': [row, {'text': 'incomplete'}]}, {'messages': [row] * 101}, {'next_cursor': 'wrong'}]:
+        with pytest.raises(ValueError):
+            Message.from_dict({'type': 'chat', 'data': {**page, **change}})
+    for intent in [{'text': 'Hello', 'message_id': 'op'}, {'message': {'id': 'op', 'text': 'Hello'}}]:
+        assert Message.from_dict({'type': 'chat', 'data': intent}).data == intent
+
+    receipt = {'message': 'Saved', 'persisted': True, 'client_operation_id': 'op', 'chat_message': row}
+    for change in [{'persisted': False}, {'chat_message': {**row, 'deleted': True}},
+                   {'chat_message': {**row, 'kind': 'system'}}, {'chat_message': {'id': 'id'}}]:
+        with pytest.raises(ValueError):
+            Message.from_dict({'type': 'chat_confirmation', 'data': {**receipt, **change}})
+
+
 def test_chat_moderation_events_only_carry_the_corresponding_tombstone():
     row = {'id': 'old-message', 'client_operation_id': 'op', 'server_cursor': 4, 'user': 'Unknown',
            'user_id': None, 'channel': 'public', 'timestamp': 0, 'text': '[message redacted]', 'redacted': True}

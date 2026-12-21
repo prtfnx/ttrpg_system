@@ -1200,7 +1200,34 @@
       },
       "additionalProperties": false
     },
-    "moderatedChatRow": {
+    "characterRollSystemEvent": {
+      "type": "object",
+      "required": ["schemaVersion", "type", "actor", "payload"],
+      "properties": {
+        "schemaVersion": {"const": 1},
+        "type": {"const": "character_roll"},
+        "actor": {
+          "type": "object", "required": ["user_id", "username"],
+          "properties": {"user_id": {"type": "integer"}, "username": {"type": "string"}}
+        },
+        "payload": {
+          "type": "object",
+          "required": ["character_id", "character_name", "user_id", "roll_type", "skill", "modifier", "die_roll", "total", "advantage", "disadvantage", "description"],
+          "properties": {
+            "character_id": {"type": "string"}, "character_name": {"type": "string"},
+            "user_id": {"type": "integer"}, "roll_type": {"type": "string"}, "skill": {"type": "string"},
+            "modifier": {"type": "integer"}, "die_roll": {"type": "integer"}, "total": {"type": "integer"},
+            "advantage": {"type": "boolean"}, "disadvantage": {"type": "boolean"}, "description": {"type": "string"},
+            "passed": {"type": "boolean"}, "stabilized": {"type": "boolean"}, "double_failure": {"type": "boolean"},
+            "death_saves": {
+              "type": "object", "required": ["successes", "failures"],
+              "properties": {"successes": {"type": "integer"}, "failures": {"type": "integer"}}
+            }
+          }
+        }
+      }
+    },
+    "persistedChatRow": {
       "type": "object",
       "required": ["id", "client_operation_id", "server_cursor", "user", "user_id", "text", "timestamp", "channel"],
       "properties": {
@@ -1209,7 +1236,7 @@
         "server_cursor": {"type": "integer"},
         "user": {"type": "string"},
         "user_id": {"anyOf": [{"type": "integer"}, {"type": "null"}]},
-        "text": {"enum": ["[message redacted]", "[message deleted]"]},
+        "text": {"type": "string"},
         "timestamp": {"type": "number"},
         "channel": {"enum": ["public", "whisper"]},
         "created_at": {"type": "string"},
@@ -1221,7 +1248,48 @@
         "deleted": {"const": true},
         "deleted_at": {"type": "string"},
         "deleted_by_user_id": {"anyOf": [{"type": "integer"}, {"type": "null"}]},
-        "moderation_reason": {"type": "string"}
+        "moderation_reason": {"type": "string"},
+        "attachments": {"type": "array", "items": {}},
+        "kind": {"const": "system"},
+        "system_event": {"$ref": "#/$defs/characterRollSystemEvent"}
+      },
+      "dependentRequired": {"kind": ["system_event"], "system_event": ["kind"]},
+      "allOf": [
+        {"if": {"required": ["deleted"]}, "then": {"properties": {"text": {"const": "[message deleted]"}, "redacted": false, "attachments": false, "system_event": false}}},
+        {"if": {"required": ["redacted"]}, "then": {"properties": {"text": {"const": "[message redacted]"}, "deleted": false, "attachments": false, "system_event": false}}}
+      ],
+      "additionalProperties": false
+    },
+    "moderatedChatRow": {"$ref": "#/$defs/persistedChatRow"},
+    "chatDeliveryData": {
+      "oneOf": [
+        {
+          "type": "object", "required": ["message"],
+          "properties": {"message": {"$ref": "#/$defs/persistedChatRow"}}, "additionalProperties": false
+        },
+        {
+          "type": "object", "required": ["messages", "count", "requested_count", "next_cursor", "session_id"],
+          "properties": {
+            "messages": {"type": "array", "maxItems": 100, "items": {"$ref": "#/$defs/persistedChatRow"}},
+            "count": {"type": "integer", "minimum": 0, "maximum": 100},
+            "requested_count": {"type": "integer", "minimum": 1, "maximum": 100},
+            "next_cursor": {"anyOf": [{"type": "integer"}, {"type": "null"}]}, "session_id": {"type": "string"}
+          },
+          "additionalProperties": false
+        }
+      ]
+    },
+    "chatWireData": {
+      "anyOf": [
+        {"$ref": "#/$defs/chatDeliveryData"},
+        {"type": "object", "not": {"required": ["messages"]}}
+      ]
+    },
+    "chatConfirmationData": {
+      "type": "object", "required": ["message", "chat_message", "client_operation_id", "persisted"],
+      "properties": {
+        "message": {"type": "string"}, "chat_message": {"$ref": "#/$defs/persistedChatRow"},
+        "client_operation_id": {"type": "string", "minLength": 1}, "persisted": {"const": true}
       },
       "additionalProperties": false
     },
@@ -4842,6 +4910,14 @@
     {
       "if": {"properties": {"type": {"const": "canvas_command_result"}}, "required": ["type"]},
       "then": {"required": ["data"], "properties": {"data": {"$ref": "#/$defs/canvasCommandResult"}}}
+    },
+    {
+      "if": {"properties": {"type": {"const": "chat"}}, "required": ["type"]},
+      "then": {"properties": {"data": {"$ref": "#/$defs/chatWireData"}}}
+    },
+    {
+      "if": {"properties": {"type": {"const": "chat_confirmation"}}, "required": ["type"]},
+      "then": {"required": ["data"], "properties": {"data": {"$ref": "#/$defs/chatConfirmationData"}}}
     },
     {
       "if": {"properties": {"type": {"const": "chat_moderate"}}, "required": ["type"]},

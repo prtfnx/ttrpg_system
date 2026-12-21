@@ -122,6 +122,8 @@ async def test_whisper_is_scoped_and_idempotent(chat_db):
     second = await harness.handle_chat(message, "alice-client")
 
     assert first.type == MessageType.CHAT_CONFIRMATION
+    assert Message.from_json(first.to_json()).data == first.data
+    assert Message.from_json(second.to_json()).data == second.data
     assert first.data["client_operation_id"] == "operation-1"
     assert first.data["chat_message"]["id"] != "operation-1"
     assert second.data["chat_message"]["id"] == first.data["chat_message"]["id"]
@@ -155,6 +157,7 @@ async def test_whisper_is_visible_live_and_in_history_to_dm(chat_db):
         "dm-client",
     )
     assert result.data["messages"][0]["text"] == "secret"
+    assert Message.from_json(result.to_json()).data == result.data
 
 
 @pytest.mark.asyncio

@@ -9,6 +9,26 @@ SPRITE_MUTATIONS = {"sprite_create", "sprite_remove", "sprite_move", "sprite_sca
                     "compendium_sprite_add", "compendium_sprite_update", "compendium_sprite_remove"}
 
 
+@pytest.mark.parametrize('action', ['redact', 'delete'])
+def test_chat_moderation_request_uses_the_persisted_message_id(action):
+    data = {'action': action, 'message_id': 'old-message', 'reason': None}
+    assert Message.from_dict({'type': 'chat_moderate', 'data': data}).data == data
+    for invalid in [{'message_id': ''}, {'action': 'remove'}, {'reason': 42}, {'user_id': 1}]:
+        with pytest.raises(ValueError):
+            Message.from_dict({'type': 'chat_moderate', 'data': {**data, **invalid}})
+
+
+def test_chat_moderation_events_only_carry_the_corresponding_tombstone():
+    row = {'id': 'old-message', 'client_operation_id': 'op', 'server_cursor': 4, 'user': 'Unknown',
+           'user_id': None, 'channel': 'public', 'timestamp': 0, 'text': '[message redacted]', 'redacted': True}
+    event = {'action': 'redact', 'message': row}
+    assert Message.from_dict({'type': 'chat_moderation', 'data': event}).data == event
+    for invalid in [{'action': 'delete'}, {'message': {**row, 'text': 'original'}},
+                    {'message': {**row, 'deleted': True}}, {'message': {**row, 'attachments': ['old']}}]:
+        with pytest.raises(ValueError):
+            Message.from_dict({'type': 'chat_moderation', 'data': {**event, **invalid}})
+
+
 @pytest.mark.parametrize('kind,details', [
     ('player_kick_response', {'kicked_player': '3', 'kicked_by': 'GM'}),
     ('player_ban_response', {'banned_player': '3', 'banned_by': 'GM', 'duration': 'permanent'}),

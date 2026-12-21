@@ -389,7 +389,7 @@ class _ChatMixin(_ProtocolBase):
             return Message(MessageType.ERROR, {'error': 'Chat message could not be moderated'})
 
         outbound = Message(MessageType.CHAT_MODERATION, {
-            'action': action,
+            'action': 'delete' if moderation.payload.get('deleted') else 'redact',
             'message': moderation.payload,
         })
         if (

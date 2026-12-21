@@ -1189,6 +1189,54 @@
       "type": "object",
       "maxProperties": 0
     },
+    "chatModerationAction": {"enum": ["redact", "delete"]},
+    "chatModerateData": {
+      "type": "object",
+      "required": ["message_id", "action"],
+      "properties": {
+        "message_id": {"type": "string", "minLength": 1, "maxLength": 64},
+        "action": {"$ref": "#/$defs/chatModerationAction"},
+        "reason": {"anyOf": [{"type": "string"}, {"type": "null"}]}
+      },
+      "additionalProperties": false
+    },
+    "moderatedChatRow": {
+      "type": "object",
+      "required": ["id", "client_operation_id", "server_cursor", "user", "user_id", "text", "timestamp", "channel"],
+      "properties": {
+        "id": {"type": "string", "minLength": 1},
+        "client_operation_id": {"type": "string"},
+        "server_cursor": {"type": "integer"},
+        "user": {"type": "string"},
+        "user_id": {"anyOf": [{"type": "integer"}, {"type": "null"}]},
+        "text": {"enum": ["[message redacted]", "[message deleted]"]},
+        "timestamp": {"type": "number"},
+        "channel": {"enum": ["public", "whisper"]},
+        "created_at": {"type": "string"},
+        "table_id": {"type": "string"},
+        "recipient_user_id": {"type": "integer"},
+        "redacted": {"const": true},
+        "redacted_at": {"type": "string"},
+        "redacted_by_user_id": {"anyOf": [{"type": "integer"}, {"type": "null"}]},
+        "deleted": {"const": true},
+        "deleted_at": {"type": "string"},
+        "deleted_by_user_id": {"anyOf": [{"type": "integer"}, {"type": "null"}]},
+        "moderation_reason": {"type": "string"}
+      },
+      "additionalProperties": false
+    },
+    "chatModerationData": {
+      "type": "object",
+      "required": ["action", "message"],
+      "properties": {
+        "action": {"$ref": "#/$defs/chatModerationAction"},
+        "message": {"$ref": "#/$defs/moderatedChatRow"}
+      },
+      "if": {"properties": {"action": {"const": "redact"}}},
+      "then": {"properties": {"message": {"type": "object", "required": ["redacted"], "properties": {"text": {"const": "[message redacted]"}, "deleted": false}}}},
+      "else": {"properties": {"message": {"type": "object", "required": ["deleted"], "properties": {"text": {"const": "[message deleted]"}, "redacted": false}}}},
+      "additionalProperties": false
+    },
     "pongData": {
       "type": "object",
       "required": [
@@ -4794,6 +4842,14 @@
     {
       "if": {"properties": {"type": {"const": "canvas_command_result"}}, "required": ["type"]},
       "then": {"required": ["data"], "properties": {"data": {"$ref": "#/$defs/canvasCommandResult"}}}
+    },
+    {
+      "if": {"properties": {"type": {"const": "chat_moderate"}}, "required": ["type"]},
+      "then": {"required": ["data"], "properties": {"data": {"$ref": "#/$defs/chatModerateData"}}}
+    },
+    {
+      "if": {"properties": {"type": {"const": "chat_moderation"}}, "required": ["type"]},
+      "then": {"required": ["data"], "properties": {"data": {"$ref": "#/$defs/chatModerationData"}}}
     },
     {
       "if": {"properties": {"type": {"const": "canvas_history_request"}}, "required": ["type"]},

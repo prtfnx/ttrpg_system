@@ -176,6 +176,7 @@ async def test_owner_redacts_own_message_and_dm_deletes_any_message(chat_db):
         "alice-client",
     )
     assert redacted.data["message"]["text"] == "[message redacted]"
+    assert Message.from_json(redacted.to_json()).data == redacted.data
 
     harness.user_id = bob_id
     deleted = await harness.handle_chat_moderate(
@@ -187,6 +188,7 @@ async def test_owner_redacts_own_message_and_dm_deletes_any_message(chat_db):
         "bob-client",
     )
     assert deleted.data["message"]["text"] == "[message deleted]"
+    assert Message.from_json(deleted.to_json()).data == deleted.data
     with session_factory() as db:
         row = db.query(models.ChatMessage).filter_by(message_id=message_id).one()
         assert row.text == "secret"

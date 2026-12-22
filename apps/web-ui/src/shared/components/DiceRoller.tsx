@@ -27,7 +27,7 @@ export function DiceRoller({ dice = 20, count = 1, onRoll, user = 'You' }: DiceR
   const [chatOperationId, setChatOperationId] = useState<string | null>(null);
   const { sendMessage, retryMessage } = useChatWebSocket('dice-roller', user);
   const chatDeliveryStatus = useChatStore(state => state.messages.find(message => (
-    message.client_operation_id === chatOperationId || message.id === chatOperationId
+    message.localOperationId === chatOperationId
   ))?.deliveryStatus);
 
   function rollDice() {

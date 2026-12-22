@@ -5,7 +5,7 @@ import { MessageType } from '@lib/websocket';
 import { DiceRoller } from '../DiceRoller';
 
 const mockProtocol = {
-  sendMessage: vi.fn(),
+  sendMessage: vi.fn().mockReturnValue(true),
   isConnected: vi.fn(() => true),
   getSessionCode: vi.fn(() => 'ROOM'),
   registerHandler: vi.fn(),

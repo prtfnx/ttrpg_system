@@ -1,24 +1,7 @@
 import { create } from 'zustand';
+import type { CharacterRollSystemEvent, PersistedChatRow } from '@lib/websocket/chat.generated';
 
-export interface CharacterRollSystemEvent {
-  schemaVersion: 1;
-  type: 'character_roll';
-  actor: { user_id: number; username: string };
-  payload: {
-    character_id: string;
-    character_name: string;
-    user_id: number;
-    roll_type: string;
-    skill: string;
-    modifier: number;
-    die_roll: number;
-    total: number;
-    advantage: boolean;
-    disadvantage: boolean;
-    description: string;
-    death_saves?: { successes: number; failures: number };
-  };
-}
+export type { CharacterRollSystemEvent };
 
 export interface ChatMessage {
   id: string;
@@ -41,6 +24,7 @@ export interface ChatMessage {
   kind?: 'system';
   system_event?: CharacterRollSystemEvent;
   deliveryStatus?: 'pending' | 'sent' | 'failed';
+  localOperationId?: string;
 }
 
 interface ChatState {
@@ -50,10 +34,19 @@ interface ChatState {
   setActiveSession: (sessionId: string) => void;
   addMessage: (msg: ChatMessage) => void;
   setMessages: (msgs: ChatMessage[]) => void;
-  confirmMessage: (clientOperationId: string, persisted: ChatMessage) => void;
+  receiveMessages: (rows: PersistedChatRow[], source: { viewerId: number | null } | { receiptId: string }) => void;
   failMessage: (clientOperationId: string) => void;
   retryMessage: (clientOperationId: string) => void;
   clearMessages: () => void;
+}
+
+function updateLocalDelivery(state: ChatState, id: string, from: 'pending' | 'failed', to: 'pending' | 'failed') {
+  if (!state.activeSessionId) return state;
+  const index = state.messages.findIndex(row => row.localOperationId === id && row.deliveryStatus === from);
+  if (index < 0) return state;
+  const messages = [...state.messages];
+  messages[index] = { ...messages[index], deliveryStatus: to };
+  return { messages, messagesBySession: { ...state.messagesBySession, [state.activeSessionId]: messages } };
 }
 
 export const useChatStore = create<ChatState>((set) => ({
@@ -82,42 +75,32 @@ export const useChatStore = create<ChatState>((set) => ({
       messagesBySession: { ...state.messagesBySession, [state.activeSessionId]: msgs },
     };
   }),
-  confirmMessage: (clientOperationId, persisted) => set((state) => {
-    if (!state.activeSessionId) return state;
-    const messages = state.messages.map((message) =>
-      message.client_operation_id === clientOperationId || message.id === clientOperationId
-        ? { ...persisted, deliveryStatus: 'sent' as const }
-        : message
-    );
+  receiveMessages: (rows, source) => set((state) => {
+    if (!state.activeSessionId || !rows.length) return state;
+    const byId = new Map(state.messages.map(row => [row.id, row]));
+    for (const row of rows) {
+      const existing = byId.get(row.id);
+      const operationId = row.client_operation_id;
+      const owned = 'receiptId' in source ? source.receiptId === operationId
+        : source.viewerId != null && source.viewerId === row.user_id;
+      const pending = owned ? byId.get(operationId) : undefined;
+      const replacesLocal = pending?.localOperationId === operationId && pending.deliveryStatus !== 'sent';
+      if (replacesLocal) byId.delete(operationId);
+      // A history snapshot or delayed receipt can predate a moderation broadcast.
+      const newerModeration = existing?.deleted && !row.deleted
+        || existing?.redacted && !row.deleted && !row.redacted;
+      const settled = newerModeration ? existing : row;
+      const localOperationId = replacesLocal ? operationId : existing?.localOperationId;
+      byId.set(row.id, { ...settled, deliveryStatus: 'sent', ...(localOperationId && { localOperationId }) });
+    }
+    const messages = [...byId.values()].sort((a, b) => a.timestamp - b.timestamp);
     return {
       messages,
       messagesBySession: { ...state.messagesBySession, [state.activeSessionId]: messages },
     };
   }),
-  failMessage: (clientOperationId) => set((state) => {
-    if (!state.activeSessionId) return state;
-    const messages = state.messages.map((message) =>
-      message.client_operation_id === clientOperationId || message.id === clientOperationId
-        ? { ...message, deliveryStatus: 'failed' as const }
-        : message
-    );
-    return {
-      messages,
-      messagesBySession: { ...state.messagesBySession, [state.activeSessionId]: messages },
-    };
-  }),
-  retryMessage: (clientOperationId) => set((state) => {
-    if (!state.activeSessionId) return state;
-    const messages = state.messages.map((message) =>
-      message.client_operation_id === clientOperationId || message.id === clientOperationId
-        ? { ...message, deliveryStatus: 'pending' as const }
-        : message
-    );
-    return {
-      messages,
-      messagesBySession: { ...state.messagesBySession, [state.activeSessionId]: messages },
-    };
-  }),
+  failMessage: (id) => set(state => updateLocalDelivery(state, id, 'pending', 'failed')),
+  retryMessage: (id) => set(state => updateLocalDelivery(state, id, 'failed', 'pending')),
   clearMessages: () => set((state) => {
     if (!state.activeSessionId) return { messages: [], messagesBySession: {} };
     return {

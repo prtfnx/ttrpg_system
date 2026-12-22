@@ -7,11 +7,12 @@ import { MessageType } from '@lib/websocket';
 // Minimal protocol mock — no real WebSocket needed
 const makeProtocol = (connected = false) => ({
   getSessionCode: vi.fn().mockReturnValue('session-a'),
+  getUserId: vi.fn().mockReturnValue(2),
   registerHandler: vi.fn(),
   unregisterHandler: vi.fn(),
   onConnectionStateChange: vi.fn(),
   isConnected: vi.fn().mockReturnValue(connected),
-  sendMessage: vi.fn(),
+  sendMessage: vi.fn().mockReturnValue(true),
 });
 
 vi.mock('@lib/api', () => ({
@@ -81,6 +82,19 @@ describe('useChatWebSocket', () => {
         }),
       }));
       expect(useChatStore.getState().messages[0].text).toBe('Hey');
+    });
+
+    it('makes a connected send refused by the transport available for retry', () => {
+      const protocol = makeProtocol(true);
+      vi.mocked(useOptionalProtocol).mockReturnValue({ protocol } as unknown as ReturnType<typeof useOptionalProtocol>);
+      const { result } = renderHook(() => useChatWebSocket('ws://test', 'Bob'));
+      protocol.sendMessage.mockReturnValueOnce(false);
+      act(() => { result.current.sendMessage('Retry me'); });
+      const [row] = useChatStore.getState().messages;
+      expect(row.deliveryStatus).toBe('failed');
+      act(() => result.current.retryMessage(row.id));
+      expect(protocol.sendMessage.mock.lastCall?.[0].message_id).toBe(row.id);
+      expect(useChatStore.getState().messages[0].deliveryStatus).toBe('pending');
     });
 
     it('uses one valid operation ID in chat data and retains it across retry', () => {

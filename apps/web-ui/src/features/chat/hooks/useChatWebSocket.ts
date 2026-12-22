@@ -3,7 +3,6 @@ import type { Message, MessageHandler, WebClientProtocol } from '@lib/websocket'
 import { createMessage, isChatConfirmation, isChatModerationEvent, MessageType, readChatDelivery } from '@lib/websocket';
 import type { ChatModerateData, ChatModerationAction } from '@lib/websocket/chat.generated';
 import { useCallback, useEffect } from 'react';
-import type { ChatMessage } from '../chatStore';
 import { useChatStore } from '../chatStore';
 
 const DEFAULT_HISTORY_COUNT = 30;
@@ -19,19 +18,6 @@ interface ChatBinding {
 }
 
 const protocolBindings = new WeakMap<WebClientProtocol, ChatBinding>();
-
-function mergeMessages(messages: ChatMessage[]) {
-  const current = useChatStore.getState().messages;
-  const byId = new Map<string, ChatMessage>();
-
-  for (const message of [...current, ...messages]) {
-    byId.set(message.id, { ...message, deliveryStatus: message.deliveryStatus ?? 'sent' });
-  }
-
-  useChatStore.getState().setMessages(
-    Array.from(byId.values()).sort((a, b) => a.timestamp - b.timestamp)
-  );
-}
 
 function requestHistory(protocol: WebClientProtocol, count = DEFAULT_HISTORY_COUNT, beforeId?: number) {
   protocol.sendMessage(createMessage(MessageType.CHAT_REQUEST, {
@@ -53,30 +39,25 @@ function attachProtocol(protocol: WebClientProtocol): () => void {
     if (!isActiveSession()) return;
     const data = readChatDelivery(message);
     if (!data) return;
-    if ('messages' in data) {
-      if (data.session_id === sessionId) mergeMessages(data.messages);
-    } else {
-      useChatStore.getState().addMessage({ ...data.message, deliveryStatus: 'sent' });
-    }
+    if ('messages' in data && data.session_id !== sessionId) return;
+    useChatStore.getState().receiveMessages('messages' in data ? data.messages : [data.message],
+      { viewerId: protocol.getUserId() });
   };
   const confirmationHandler: MessageHandler = (message: Message) => {
     if (!isActiveSession() || !isChatConfirmation(message)) return;
     const { client_operation_id, chat_message } = message.data;
     if (client_operation_id === chat_message.client_operation_id) {
-      useChatStore.getState().confirmMessage(client_operation_id, chat_message);
+      useChatStore.getState().receiveMessages([chat_message], { receiptId: client_operation_id });
     }
   };
   const moderationHandler: MessageHandler = (message: Message) => {
     if (!isActiveSession() || !isChatModerationEvent(message)) return;
-    useChatStore.getState().addMessage({ ...message.data.message, deliveryStatus: 'sent' });
+    useChatStore.getState().receiveMessages([message.data.message], { viewerId: protocol.getUserId() });
   };
   const errorHandler: MessageHandler = (message: Message) => {
     const operationId = message.correlation_id;
     if (!isActiveSession() || !operationId) return;
-    const pending = useChatStore.getState().messages.some(candidate => (
-      candidate.client_operation_id === operationId && candidate.deliveryStatus === 'pending'
-    ));
-    if (pending) useChatStore.getState().failMessage(operationId);
+    useChatStore.getState().failMessage(operationId);
   };
 
   protocol.registerHandler(MessageType.CHAT, messageHandler);
@@ -131,6 +112,7 @@ export function useChatWebSocket(_url: string, user: string) {
     if (optimistic) {
       useChatStore.getState().addMessage({
         id: operationId,
+        localOperationId: operationId,
         client_operation_id: operationId,
         user,
         text: trimmed,
@@ -153,7 +135,7 @@ export function useChatWebSocket(_url: string, user: string) {
         },
       );
       message.message_id = operationId;
-      protocol.sendMessage(message);
+      if (!protocol.sendMessage(message)) useChatStore.getState().failMessage(operationId);
     } else {
       useChatStore.getState().failMessage(operationId);
     }
@@ -167,7 +149,7 @@ export function useChatWebSocket(_url: string, user: string) {
 
   const retryMessage = useCallback((clientOperationId: string) => {
     const message = useChatStore.getState().messages.find(
-      (candidate) => candidate.client_operation_id === clientOperationId
+      (candidate) => candidate.localOperationId === clientOperationId
     );
     if (!message || message.deliveryStatus !== 'failed') return;
     useChatStore.getState().retryMessage(clientOperationId);

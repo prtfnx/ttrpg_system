@@ -62,20 +62,40 @@ describe('chatStore', () => {
     expect(useChatStore.getState().messages.map((message) => message.id)).toEqual(['a']);
   });
 
-  it('replaces an optimistic message with the persisted confirmation', () => {
+  it('settles a local send once across peer delivery, history, confirmation, and delayed rejection', () => {
     useChatStore.getState().addMessage(makeMsg({
       id: 'operation-1',
+      localOperationId: 'operation-1',
       client_operation_id: 'operation-1',
       deliveryStatus: 'pending',
     }));
 
-    useChatStore.getState().confirmMessage('operation-1', makeMsg({
-      id: 'server-1',
-      client_operation_id: 'operation-1',
-    }));
-
+    const store = useChatStore.getState();
+    const row = { id: 'server-1', client_operation_id: 'operation-1', server_cursor: 1,
+      channel: 'public' as const, user_id: 2, user: 'Alice', text: 'Hello', timestamp: 1000 };
+    const peer = { ...row, id: 'peer', user_id: 3, server_cursor: 2 };
+    store.receiveMessages([peer], { viewerId: 2 });
+    expect(useChatStore.getState().messages[0].deliveryStatus).toBe('pending');
+    store.receiveMessages([row], { viewerId: 2 });
+    store.receiveMessages([row], { receiptId: 'operation-1' });
+    store.failMessage('operation-1');
     expect(useChatStore.getState().messages).toEqual([
-      expect.objectContaining({ id: 'server-1', deliveryStatus: 'sent' }),
+      { ...peer, deliveryStatus: 'sent' },
+      { ...row, localOperationId: 'operation-1', deliveryStatus: 'sent' },
     ]);
+  });
+
+  it('preserves redactions and deletions when earlier history and receipts arrive late', () => {
+    const store = useChatStore.getState();
+    const row = { id: 'id', client_operation_id: 'op', server_cursor: 1, user_id: null, user: 'Unknown',
+      channel: 'public' as const, text: 'Original', timestamp: 1 };
+    const redacted = { ...row, text: '[message redacted]', redacted: true as const };
+    const deleted = { ...row, text: '[message deleted]', deleted: true as const };
+    store.receiveMessages([redacted], { viewerId: null });
+    store.receiveMessages([row], { receiptId: 'op' });
+    expect(useChatStore.getState().messages[0].text).toBe(redacted.text);
+    store.receiveMessages([deleted], { viewerId: null });
+    store.receiveMessages([redacted, row], { viewerId: null });
+    expect(useChatStore.getState().messages).toEqual([{ ...deleted, deliveryStatus: 'sent' }]);
   });
 });

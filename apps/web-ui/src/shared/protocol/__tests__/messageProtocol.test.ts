@@ -2,6 +2,22 @@ import { createMessage, MessageType, parseMessage } from '@lib/websocket/message
 import { describe, expect, it } from 'vitest';
 
 describe('Protocol Message Utilities', () => {
+  it('validates chat submissions independently from history filters', () => {
+    const text = '🌍'.repeat(500);
+    const flat = { text, client_operation_id: 'op', timestamp: 0 };
+    const nested = { message: { id: 'legacy', text }, channel: 'whisper', recipient_user_id: '2' };
+    for (const data of [flat, nested]) {
+      expect(parseMessage(JSON.stringify(createMessage(MessageType.CHAT, data))).data).toEqual(data);
+    }
+    for (const data of [{ ...flat, text: text + 'x' }, { text: 'missing identity' },
+      { ...nested, recipient_user_id: true }, { ...flat, attachments: ['file'] }]) {
+      expect(() => parseMessage(JSON.stringify(createMessage(MessageType.CHAT, data)))).toThrow(/Invalid message/);
+    }
+    const history = { limit: '10', after_id: 0, channel: 'public' };
+    expect(parseMessage(JSON.stringify(createMessage(MessageType.CHAT_REQUEST, history))).data).toEqual(history);
+    expect(() => parseMessage(JSON.stringify(createMessage(MessageType.CHAT_REQUEST, { count: 'all' })))).toThrow(/Invalid message/);
+  });
+
   it.each([
     [MessageType.GAME_MODE_CHANGE, { game_mode: 'explore' }],
     [MessageType.SESSION_RULES_UPDATE, { rules: { movement_mode: 'free', explore_round_timer: null } }],

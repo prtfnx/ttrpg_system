@@ -75,15 +75,12 @@ describe('DiceRoller', () => {
     expect(chatCall?.[0]).toEqual(expect.objectContaining({
       type: MessageType.CHAT,
       data: {
-        message: expect.objectContaining({
-          id: expect.stringMatching(/^[A-Za-z0-9._-]{1,64}$/),
-          client_operation_id: expect.stringMatching(/^[A-Za-z0-9._-]{1,64}$/),
-          user: 'Alice',
-          text: expect.stringContaining('d20'),
-        }),
+        client_operation_id: expect.stringMatching(/^[A-Za-z0-9._-]{1,64}$/),
+        timestamp: expect.any(Number),
+        text: expect.stringContaining('d20'),
       },
     }));
-    expect(chatCall?.[0].data.message.id).toBe(chatCall?.[0].data.message.client_operation_id);
+    expect(chatCall?.[0].message_id).toBe(chatCall?.[0].data.client_operation_id);
   });
 
   it('shows sent only after the matching server acknowledgement', () => {
@@ -125,7 +122,7 @@ describe('DiceRoller', () => {
     mockProtocol.isConnected.mockReturnValue(true);
     fireEvent.click(screen.getByRole('button', { name: /retry/i }));
     const chatCall = mockProtocol.sendMessage.mock.calls.find(([message]) => message.type === MessageType.CHAT);
-    expect(chatCall?.[0].data.message.client_operation_id).toBe(failed.client_operation_id);
-    expect(chatCall?.[0].data.message.text).toBe(failed.text);
+    expect(chatCall?.[0].data.client_operation_id).toBe(failed.client_operation_id);
+    expect(chatCall?.[0].data.text).toBe(failed.text);
   });
 });

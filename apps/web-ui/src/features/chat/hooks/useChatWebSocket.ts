@@ -1,7 +1,7 @@
 import { useOptionalProtocol } from '@lib/api';
 import type { Message, MessageHandler, WebClientProtocol } from '@lib/websocket';
 import { createMessage, isChatConfirmation, isChatModerationEvent, MessageType, readChatDelivery } from '@lib/websocket';
-import type { ChatModerateData, ChatModerationAction } from '@lib/websocket/chat.generated';
+import type { ChatHistoryRequestData, ChatModerateData, ChatModerationAction, ChatSubmissionData } from '@lib/websocket/chat.generated';
 import { useCallback, useEffect } from 'react';
 import { useChatStore } from '../chatStore';
 
@@ -21,9 +21,9 @@ const protocolBindings = new WeakMap<WebClientProtocol, ChatBinding>();
 
 function requestHistory(protocol: WebClientProtocol, count = DEFAULT_HISTORY_COUNT, beforeId?: number) {
   protocol.sendMessage(createMessage(MessageType.CHAT_REQUEST, {
-    count: Math.max(1, Math.min(count, MAX_HISTORY_PAGE)),
+    count: Number.isFinite(count) ? Math.max(1, Math.min(Math.trunc(count), MAX_HISTORY_PAGE)) : DEFAULT_HISTORY_COUNT,
     ...(beforeId != null ? { before_id: beforeId } : {}),
-  }));
+  } satisfies ChatHistoryRequestData));
 }
 
 function attachProtocol(protocol: WebClientProtocol): () => void {
@@ -106,7 +106,7 @@ export function useChatWebSocket(_url: string, user: string) {
 
   useEffect(() => protocol ? attachProtocol(protocol) : undefined, [protocol]);
 
-  const sendOperation = useCallback((text: string, operationId: string, optimistic = true) => {
+  const sendOperation = useCallback((text: string, operationId: string, timestamp: number, optimistic = true) => {
     const trimmed = text.trim();
     if (!trimmed || trimmed.length > 500) return false;
     if (optimistic) {
@@ -116,24 +116,15 @@ export function useChatWebSocket(_url: string, user: string) {
         client_operation_id: operationId,
         user,
         text: trimmed,
-        timestamp: Date.now(),
+        timestamp,
         deliveryStatus: 'pending',
       });
     }
 
     if (protocol?.isConnected()) {
-      const message = createMessage(
-        MessageType.CHAT,
-        {
-          message: {
-            id: operationId,
-            client_operation_id: operationId,
-            user,
-            text: trimmed,
-            timestamp: Date.now(),
-          },
-        },
-      );
+      const message = createMessage(MessageType.CHAT, {
+        text: trimmed, client_operation_id: operationId, timestamp,
+      } satisfies Required<Pick<ChatSubmissionData, 'text' | 'client_operation_id' | 'timestamp'>>);
       message.message_id = operationId;
       if (!protocol.sendMessage(message)) useChatStore.getState().failMessage(operationId);
     } else {
@@ -144,7 +135,7 @@ export function useChatWebSocket(_url: string, user: string) {
 
   const sendMessage = useCallback((text: string) => {
     const operationId = newOperationId();
-    return sendOperation(text, operationId) ? operationId : null;
+    return sendOperation(text, operationId, Date.now()) ? operationId : null;
   }, [sendOperation]);
 
   const retryMessage = useCallback((clientOperationId: string) => {
@@ -153,15 +144,16 @@ export function useChatWebSocket(_url: string, user: string) {
     );
     if (!message || message.deliveryStatus !== 'failed') return;
     useChatStore.getState().retryMessage(clientOperationId);
-    sendOperation(message.text, clientOperationId, false);
+    sendOperation(message.text, clientOperationId, message.timestamp, false);
   }, [sendOperation]);
 
   const loadOlderMessages = useCallback(() => {
     if (!protocol?.isConnected()) return;
-    const cursors = useChatStore.getState().messages
-      .map((message) => message.server_cursor)
-      .filter((cursor): cursor is number => typeof cursor === 'number');
-    requestHistory(protocol, MAX_HISTORY_PAGE, cursors.length ? Math.min(...cursors) : undefined);
+    let oldest: number | undefined;
+    for (const { server_cursor } of useChatStore.getState().messages) {
+      if (server_cursor !== undefined && (oldest === undefined || server_cursor < oldest)) oldest = server_cursor;
+    }
+    requestHistory(protocol, MAX_HISTORY_PAGE, oldest);
   }, [protocol]);
 
   const moderateMessage = useCallback((

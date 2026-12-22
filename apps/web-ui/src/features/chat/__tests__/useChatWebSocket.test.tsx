@@ -77,9 +77,7 @@ describe('useChatWebSocket', () => {
       expect(protocol.sendMessage).toHaveBeenCalledTimes(2);
       expect(protocol.sendMessage).toHaveBeenLastCalledWith(expect.objectContaining({
         type: MessageType.CHAT,
-        data: expect.objectContaining({
-          message: expect.objectContaining({ user: 'Bob', text: 'Hey' }),
-        }),
+        data: { text: 'Hey', client_operation_id: expect.any(String), timestamp: expect.any(Number) },
       }));
       expect(useChatStore.getState().messages[0].text).toBe('Hey');
     });
@@ -115,12 +113,7 @@ describe('useChatWebSocket', () => {
         type: MessageType.CHAT,
         message_id: operationId,
         data: {
-          message: {
-            id: operationId,
-            client_operation_id: operationId,
-            user: 'Bob',
-            text: 'Stable result',
-          },
+          client_operation_id: operationId, text: 'Stable result', timestamp: useChatStore.getState().messages[0].timestamp,
         },
       });
       expect(useChatStore.getState().messages[0].deliveryStatus).toBe('pending');
@@ -245,6 +238,16 @@ describe('useChatWebSocket', () => {
       unmount();
       expect(unsubscribe).toHaveBeenCalled();
     });
+
+    it.each([[3.7, 3], [NaN, 30], [Infinity, 30], [-1, 1], [300, 100]])(
+      'normalizes a requested page size of %s to %s', (input, count) => {
+        const protocol = makeProtocol(true);
+        vi.mocked(useOptionalProtocol).mockReturnValue({ protocol } as unknown as ReturnType<typeof useOptionalProtocol>);
+        const { result } = renderHook(() => useChatWebSocket('ws://test', 'Bob'));
+        act(() => result.current.loadRecentMessages(input));
+        expect(protocol.sendMessage.mock.lastCall?.[0].data).toEqual({ count });
+      }
+    );
 
     it('loads one bounded older history page', () => {
       const protocol = makeProtocol(true);

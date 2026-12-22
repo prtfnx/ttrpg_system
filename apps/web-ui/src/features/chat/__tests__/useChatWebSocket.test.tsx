@@ -144,9 +144,12 @@ describe('useChatWebSocket', () => {
           type: MessageType.CHAT,
           data: {
             messages: [
-              { id: '1', user: 'Alice', text: 'Old message', timestamp: 1 },
-              { id: '2', user: 'Bob', text: 'Recent message', timestamp: 2 },
+              { id: '1', user: 'Alice', user_id: 1, client_operation_id: 'a', server_cursor: 1,
+                channel: 'public', text: 'Old message', timestamp: 1 },
+              { id: '2', user: 'Bob', user_id: 2, client_operation_id: 'b', server_cursor: 2,
+                channel: 'public', text: 'Recent message', timestamp: 2 },
             ],
+            count: 2, requested_count: 30, next_cursor: null, session_id: 'session-a',
           },
           version: '0.1',
           priority: 5,
@@ -171,6 +174,7 @@ describe('useChatWebSocket', () => {
           data: {
             message: {
               id: 'roll-chat-1',
+              client_operation_id: 'system.roll.1', server_cursor: 2, user_id: 7,
               user: 'System',
               text: 'Thorin — attack: 18',
               timestamp: 1,
@@ -252,21 +256,44 @@ describe('useChatWebSocket', () => {
         ([type]) => type === MessageType.CHAT_CONFIRMATION
       )![1];
 
+      const row = { id: 'server-1', client_operation_id: operationId, user: 'Bob', user_id: 2,
+        channel: 'public', server_cursor: 42, text: 'Hello', timestamp: 1 };
+      const receipt = { client_operation_id: operationId, persisted: true, message: 'Saved', chat_message: row };
+      const receive = (data: typeof receipt) => confirmationHandler({ type: MessageType.CHAT_CONFIRMATION, data });
       act(() => {
-        confirmationHandler({
-          type: MessageType.CHAT_CONFIRMATION,
-          data: {
-            client_operation_id: operationId,
-            chat_message: { id: 'server-1', client_operation_id: operationId, user: 'Bob', text: 'Hello', timestamp: 1 },
-          },
-          version: '0.1',
-          priority: 5,
-        });
+        receive({ ...receipt, persisted: false });
+        receive({ ...receipt, chat_message: { ...row, client_operation_id: 'other' } });
       });
+      expect(useChatStore.getState().messages[0].deliveryStatus).toBe('pending');
+      act(() => receive(receipt));
 
       expect(useChatStore.getState().messages).toEqual([
         expect.objectContaining({ id: 'server-1', deliveryStatus: 'sent' }),
       ]);
+    });
+
+    it('ignores incomplete rows, inconsistent pages, and deliveries belonging to another session', () => {
+      const protocol = makeProtocol(true);
+      vi.mocked(useOptionalProtocol).mockReturnValue({ protocol } as unknown as ReturnType<typeof useOptionalProtocol>);
+      renderHook(() => useChatWebSocket('ws://test', 'Bob'));
+      const handler = protocol.registerHandler.mock.calls.find(([type]) => type === MessageType.CHAT)![1];
+      const row = { id: '1', user: 'Bob', user_id: 2, client_operation_id: 'op', server_cursor: 2,
+        channel: 'public', text: 'Saved', timestamp: 1 };
+      const page = { messages: [row], session_id: 'session-a', requested_count: 1, count: 1, next_cursor: null };
+      const receive = (data: object) => handler({ type: MessageType.CHAT, data });
+      act(() => {
+        receive({ message: { id: 'op', text: 'A send intent' } });
+        receive({ ...page, count: 0 });
+        receive({ ...page, session_id: 'session-b' });
+        receive({ ...page, messages: [{ ...row, timestamp: '1' }] });
+      });
+      expect(useChatStore.getState().messages).toEqual([]);
+      act(() => {
+        useChatStore.getState().setActiveSession('session-b');
+        receive({ message: row });
+        receive(page);
+      });
+      expect(useChatStore.getState().messages).toEqual([]);
     });
 
     it('sends a moderation request and replaces a row only with a matching server event', () => {

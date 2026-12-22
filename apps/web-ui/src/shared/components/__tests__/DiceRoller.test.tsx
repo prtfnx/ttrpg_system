@@ -101,7 +101,9 @@ describe('DiceRoller', () => {
       type: MessageType.CHAT_CONFIRMATION,
       data: {
         client_operation_id: pending.client_operation_id,
-        chat_message: { ...pending, id: 'server-1' },
+        persisted: true, message: 'Saved',
+        chat_message: { id: 'server-1', client_operation_id: pending.client_operation_id, server_cursor: 1,
+          text: pending.text, user: pending.user, user_id: 1, channel: 'public', timestamp: pending.timestamp },
       },
       version: '0.1',
       priority: 5,

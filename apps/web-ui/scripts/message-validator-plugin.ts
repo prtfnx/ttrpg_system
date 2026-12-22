@@ -13,7 +13,8 @@ const textModuleId = 'virtual:ttrpg-text-sprite-validator';
 const textSchemaPath = normalizePath(fileURLToPath(new URL(
   '../src/features/canvas/components/TextSprite/text_sprite.schema.generated.json', import.meta.url,
 )));
-const schemas = new Map([[moduleId, schemaPath], [textModuleId, textSchemaPath]]);
+const chatDeliveryModuleId = 'virtual:ttrpg-chat-delivery-validator';
+const schemas = new Map([[moduleId, schemaPath], [chatDeliveryModuleId, schemaPath], [textModuleId, textSchemaPath]]);
 
 /** Compile on the build server so browser validation works without unsafe-eval. */
 export function messageValidatorPlugin(): Plugin {
@@ -34,7 +35,11 @@ export function messageValidatorPlugin(): Plugin {
       ajv.addKeyword('x-enum-varnames');
       ajv.addKeyword('x-limits');
       ajv.addFormat('uuid', /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i);
-      const validate = ajv.compile(JSON.parse(await readFile(source, 'utf8')));
+      const schema = JSON.parse(await readFile(source, 'utf8'));
+      // Chat shares a wire ID in both directions. A browser feed only admits server rows.
+      const validate = id.slice(1) === chatDeliveryModuleId
+        ? ajv.addSchema(schema).compile({ $ref: schema.$id + '#/$defs/chatDeliveryData' })
+        : ajv.compile(schema);
       const imports = new Map<string, string>();
       // Ajv's ESM output still uses CommonJS for runtime helpers (e.g. Unicode
       // string length). Turn those helpers into static imports for Vite.
@@ -52,11 +57,11 @@ export function messageValidatorPlugin(): Plugin {
       ].join('\n');
     },
     handleHotUpdate(context) {
-      for (const [id, source] of schemas) {
-        if (context.file !== source) continue;
-        const module = context.server.moduleGraph.getModuleById(`\0${id}`);
-        if (module) return [module];
-      }
+      const modules = [...schemas].flatMap(([id, source]) => {
+        const module = source === context.file && context.server.moduleGraph.getModuleById(`\0${id}`);
+        return module ? [module] : [];
+      });
+      if (modules.length) return modules;
     },
   };
 }

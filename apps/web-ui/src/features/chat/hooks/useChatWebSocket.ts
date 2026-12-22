@@ -1,6 +1,6 @@
 import { useOptionalProtocol } from '@lib/api';
 import type { Message, MessageHandler, WebClientProtocol } from '@lib/websocket';
-import { createMessage, isChatModerationEvent, MessageType } from '@lib/websocket';
+import { createMessage, isChatConfirmation, isChatModerationEvent, MessageType, readChatDelivery } from '@lib/websocket';
 import type { ChatModerateData, ChatModerationAction } from '@lib/websocket/chat.generated';
 import { useCallback, useEffect } from 'react';
 import type { ChatMessage } from '../chatStore';
@@ -47,30 +47,32 @@ function attachProtocol(protocol: WebClientProtocol): () => void {
     return () => detachProtocol(protocol);
   }
 
+  const sessionId = protocol.getSessionCode();
+  const isActiveSession = () => useChatStore.getState().activeSessionId === sessionId;
   const messageHandler: MessageHandler = (message: Message) => {
-    if (Array.isArray(message.data?.messages)) {
-      mergeMessages(message.data.messages as ChatMessage[]);
-    } else if (message.data?.message) {
-      useChatStore.getState().addMessage({
-        ...(message.data.message as ChatMessage),
-        deliveryStatus: 'sent',
-      });
+    if (!isActiveSession()) return;
+    const data = readChatDelivery(message);
+    if (!data) return;
+    if ('messages' in data) {
+      if (data.session_id === sessionId) mergeMessages(data.messages);
+    } else {
+      useChatStore.getState().addMessage({ ...data.message, deliveryStatus: 'sent' });
     }
   };
   const confirmationHandler: MessageHandler = (message: Message) => {
-    const operationId = message.data?.client_operation_id;
-    const persisted = message.data?.chat_message;
-    if (typeof operationId === 'string' && persisted) {
-      useChatStore.getState().confirmMessage(operationId, persisted as ChatMessage);
+    if (!isActiveSession() || !isChatConfirmation(message)) return;
+    const { client_operation_id, chat_message } = message.data;
+    if (client_operation_id === chat_message.client_operation_id) {
+      useChatStore.getState().confirmMessage(client_operation_id, chat_message);
     }
   };
   const moderationHandler: MessageHandler = (message: Message) => {
-    if (!isChatModerationEvent(message)) return;
+    if (!isActiveSession() || !isChatModerationEvent(message)) return;
     useChatStore.getState().addMessage({ ...message.data.message, deliveryStatus: 'sent' });
   };
   const errorHandler: MessageHandler = (message: Message) => {
     const operationId = message.correlation_id;
-    if (!operationId) return;
+    if (!isActiveSession() || !operationId) return;
     const pending = useChatStore.getState().messages.some(candidate => (
       candidate.client_operation_id === operationId && candidate.deliveryStatus === 'pending'
     ));

@@ -1,3 +1,8 @@
+declare module 'virtual:ttrpg-chat-delivery-validator' {
+  const validate: import('ajv').ValidateFunction<import('./lib/websocket/chat.generated').ChatDeliveryData>;
+  export default validate;
+}
+
 declare module 'virtual:ttrpg-message-validator' {
   const validate: import('ajv').ValidateFunction;
   export default validate;

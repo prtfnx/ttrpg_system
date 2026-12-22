@@ -5,7 +5,7 @@ Audience: contributors changing chat delivery, history, privacy, or chat UI.
 Status: current but partial. Delivery, retention, moderation and DM whisper
 visibility are implemented. Export and attachment support remain product work.
 
-Last source audit: 2026-11-24
+Last source audit: 2026-12-22
 
 ## Ownership
 
@@ -42,7 +42,11 @@ the event-loop thread, so database latency does not pause unrelated sockets.
 
 History defaults to 30 rows and caps each request at 100. It uses opaque server
 cursors and filters whisper visibility before serialization. There is no
-unbounded `all` request.
+unbounded `all` request. Each response identifies its session and carries
+the returned count, requested page size, next cursor, and persisted rows.
+The browser checks the session and row count before merging the page. Live
+delivery uses the same persisted row schema. Older roll rows with incomplete
+event metadata still display their saved text.
 
 Successful character rolls persist as typed public `kind: system` chat rows
 with `system_event.type: character_roll`. Migration `0016_chat_system_events`
@@ -55,6 +59,16 @@ roll-chat rows.
 Chat state, cursors, pending operations, and cleanup are keyed by game session.
 The overlay and panel share one ref-counted protocol binding. Protocol message
 subscriptions support multiple independent consumers.
+
+Receipts settle a send by its client operation ID. History and live deliveries
+can also settle it when the row belongs to the authenticated sender. Two
+players can use the same operation ID. The store keeps their persisted
+messages distinct by server ID. A transport refusal makes the local message
+available for retry with its original ID.
+
+A late page or receipt preserves an existing redaction. A deletion takes
+precedence over either a redaction or an earlier copy of the message. A late
+send error cannot mark an already delivered message as failed.
 
 ## Transport controls
 

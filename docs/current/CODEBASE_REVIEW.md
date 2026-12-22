@@ -4,7 +4,7 @@ Audience: contributors reviewing server, React and Rust/WASM correctness.
 
 Status: current.
 
-Last source audit: 2026-12-21 (combat and chat moderation)
+Last source audit: 2026-12-22 (chat delivery and history)
 
 The 17 November review found 20 concrete defects across command authority,
 state restoration, movement, public state projection and rendering. The table
@@ -60,9 +60,10 @@ Read [Battle flow](BATTLE_FLOW.md), [Combat commands](reference/COMBAT_COMMANDS.
 ## Remaining scope and limits
 
 All 20 original findings have implemented corrections. Further protocol work
-covers message families incrementally. Combat and chat moderation have
-generated browser payload types. Chat history, delivery confirmations, and
-other families still use generic browser message data in some paths.
+covers message families incrementally. Combat, chat moderation, delivered
+chat rows, history pages, and delivery confirmations have generated browser
+payload types. Client chat submissions and history query parameters still
+use the existing server handler validation.
 
 - Automated combat supports structured damage and fixed-level healing with
   explicit targets. Areas, upcasting, conditions, summons and prose-only
@@ -379,3 +380,10 @@ The server and browser validate moderation requests and events against the
 shared schema. The browser uses generated moderation payload types when
 sending a request and replacing the displayed message. The event retains
 the persisted message ID, including when the original author ID is null.
+
+## Chat history and delivery, 22 December 2026
+
+The browser validates server deliveries separately from client sends, which
+share the same wire message type. History and receipts reconcile against
+sender-scoped operations, and late responses preserve the latest moderation
+state. The [chat guide](features/CHAT.md) covers retry and ordering behavior.

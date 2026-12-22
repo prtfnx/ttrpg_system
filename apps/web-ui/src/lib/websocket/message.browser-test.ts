@@ -21,7 +21,10 @@ test('imports and validates messages under the server script CSP', async () => {
       const result = { kind: 'protocol-csp-result', evalBlocked: false, valid: false, invalidRejected: false, wallIdentityRejected: false, tableIdentityRejected: false, fogIdentityRejected: false, layerIdentityRejected: false, sessionIdentityRejected: false };
       try {
         try { new Function('return 1')(); } catch (error) { result.evalBlocked = error.name === 'EvalError'; }
-        const { parseMessage } = await import('/src/lib/websocket/message.ts');
+        const { parseMessage, readChatDelivery } = await import('/src/lib/websocket/message.ts');
+        const page = { messages: [], requested_count: 30, count: 0, next_cursor: null, session_id: 'room' };
+        result.chatHistoryAccepted = readChatDelivery({ type: 'chat', data: page })?.session_id === 'room';
+        result.chatIntentIgnored = readChatDelivery({ type: 'chat', data: { message: { text: 'hello' } } }) === undefined;
         result.valid = parseMessage('{"type":"ping"}').type === 'ping';
         try { parseMessage('{"type":"not_registered"}'); }
         catch (error) { result.invalidRejected = error.message.startsWith('Invalid message:'); }
@@ -44,6 +47,7 @@ test('imports and validates messages under the server script CSP', async () => {
   try {
     expect(await result).toEqual({
       kind: 'protocol-csp-result', evalBlocked: true, valid: true, invalidRejected: true, wallIdentityRejected: true, tableIdentityRejected: true, fogIdentityRejected: true, layerIdentityRejected: true, sessionIdentityRejected: true,
+      chatHistoryAccepted: true, chatIntentIgnored: true,
     });
   } finally {
     window.removeEventListener('message', receive);

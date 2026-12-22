@@ -5,7 +5,7 @@
 
 import type { ValidateFunction } from 'ajv';
 import validateMessage from 'virtual:ttrpg-message-validator';
-import type { ChatModerationMessage } from './chatModeration.generated';
+import type { ChatMessage } from './chat.generated';
 
 // BEGIN GENERATED MESSAGE TYPES - run packages/core-table/scripts/generate_protocol_types.py
 export const MessageType = {
@@ -401,7 +401,7 @@ interface WireMessage {
 
 const validateWireMessage = validateMessage as ValidateFunction<WireMessage>;
 
-export function isChatModerationEvent(message: Message): message is ChatModerationMessage<'chat_moderation'> {
+export function isChatModerationEvent(message: Message): message is ChatMessage<'chat_moderation'> {
   return message.type === MessageType.CHAT_MODERATION && validateWireMessage(message);
 }
 

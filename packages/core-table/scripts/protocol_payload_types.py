@@ -18,7 +18,9 @@ COMBAT_PAYLOADS = {
     "action_rejected": "actionRejectedData",
 }
 
-CHAT_MODERATION_PAYLOADS = {
+CHAT_PAYLOADS = {
+    "chat": "chatWireData",
+    "chat_confirmation": "chatConfirmationData",
     "chat_moderate": "chatModerateData",
     "chat_moderation": "chatModerationData",
 }

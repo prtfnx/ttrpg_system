@@ -1,7 +1,7 @@
 import { useOptionalProtocol } from '@lib/api';
 import type { Message, MessageHandler, WebClientProtocol } from '@lib/websocket';
 import { createMessage, isChatModerationEvent, MessageType } from '@lib/websocket';
-import type { ChatModerateData, ChatModerationAction } from '@lib/websocket/chatModeration.generated';
+import type { ChatModerateData, ChatModerationAction } from '@lib/websocket/chat.generated';
 import { useCallback, useEffect } from 'react';
 import type { ChatMessage } from '../chatStore';
 import { useChatStore } from '../chatStore';

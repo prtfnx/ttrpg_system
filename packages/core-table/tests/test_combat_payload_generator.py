@@ -5,7 +5,7 @@ from copy import deepcopy
 from pathlib import Path
 
 import pytest
-from scripts.protocol_payload_types import CHAT_MODERATION_PAYLOADS, COMBAT_PAYLOADS, payload_types
+from scripts.protocol_payload_types import CHAT_PAYLOADS, COMBAT_PAYLOADS, payload_types
 
 
 def combat_payload_types(schema, *, newline="\n"):
@@ -55,8 +55,10 @@ def test_payload_generation_preserves_windows_checkout_line_endings():
     assert windows.replace(b"\r\n", b"\n") == unix
 
 
-def test_chat_moderation_payloads_include_the_persisted_row_and_nullable_authors():
-    generated = payload_types(schema(), "ChatModeration", CHAT_MODERATION_PAYLOADS).decode()
+def test_chat_payloads_include_delivery_history_receipts_and_nullable_authors():
+    generated = payload_types(schema(), "Chat", CHAT_PAYLOADS).decode()
+    assert '"messages": Array<PersistedChatRow>;' in generated
+    assert '"chat_message": PersistedChatRow;' in generated
     assert '"chat_moderation": ChatModerationData;' in generated
     assert '"message": ModeratedChatRow;' in generated
     assert '"user_id": number | null;' in generated

@@ -7,7 +7,7 @@ import json
 import re
 from pathlib import Path
 
-from protocol_payload_types import CHAT_MODERATION_PAYLOADS, COMBAT_PAYLOADS, payload_types
+from protocol_payload_types import CHAT_PAYLOADS, COMBAT_PAYLOADS, payload_types
 
 PACKAGE_ROOT = Path(__file__).resolve().parents[1]
 REPOSITORY_ROOT = PACKAGE_ROOT.parents[1]
@@ -134,7 +134,7 @@ def main() -> int:
     schema = json.loads(SCHEMA_PATH.read_text(encoding="utf-8"))
     for filename, family, payloads in [
         ("combat.generated.ts", "Combat", COMBAT_PAYLOADS),
-        ("chatModeration.generated.ts", "ChatModeration", CHAT_MODERATION_PAYLOADS),
+        ("chat.generated.ts", "Chat", CHAT_PAYLOADS),
     ]:
         path = TYPESCRIPT_TARGET.with_name(filename)
         newline = "\r\n" if path.exists() and b"\r\n" in path.read_bytes() else "\n"

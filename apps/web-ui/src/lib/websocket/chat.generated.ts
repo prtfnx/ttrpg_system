@@ -34,6 +34,23 @@ export type CharacterRollSystemEvent = {
   [key: string]: unknown;
 };
 
+export type ChatConfirmationData = {
+  "message": string;
+  "chat_message": PersistedChatRow;
+  "client_operation_id": string;
+  "persisted": true;
+};
+
+export type ChatDeliveryData = {
+  "message": PersistedChatRow;
+} | {
+  "messages": Array<PersistedChatRow>;
+  "count": number;
+  "requested_count": number;
+  "next_cursor": number | null;
+  "session_id": string;
+};
+
 export type ChatModerateData = {
   "message_id": string;
   "action": ChatModerationAction;
@@ -46,6 +63,8 @@ export type ChatModerationData = {
   "action": ChatModerationAction;
   "message": ModeratedChatRow;
 };
+
+export type ChatWireData = ChatDeliveryData | Record<string, unknown>;
 
 export type ModeratedChatRow = PersistedChatRow;
 
@@ -73,11 +92,13 @@ export type PersistedChatRow = {
   "system_event"?: CharacterRollSystemEvent;
 };
 
-export interface ChatModerationPayloads {
+export interface ChatPayloads {
+  "chat": ChatWireData;
+  "chat_confirmation": ChatConfirmationData;
   "chat_moderate": ChatModerateData;
   "chat_moderation": ChatModerationData;
 }
 
-export type ChatModerationMessageType = keyof ChatModerationPayloads;
-export type ChatModerationMessage<K extends ChatModerationMessageType = ChatModerationMessageType> =
-  K extends ChatModerationMessageType ? Omit<Message, 'type' | 'data'> & { type: K; data: ChatModerationPayloads[K] } : never;
+export type ChatMessageType = keyof ChatPayloads;
+export type ChatMessage<K extends ChatMessageType = ChatMessageType> =
+  K extends ChatMessageType ? Omit<Message, 'type' | 'data'> & { type: K; data: ChatPayloads[K] } : never;

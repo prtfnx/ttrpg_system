@@ -1,8 +1,8 @@
-import re
+import math
 import uuid
 from dataclasses import dataclass
 
-from core_table.protocol import Message, MessageType
+from core_table.protocol import Message, MessageType, is_chat_history_request, is_chat_submission
 from database import crud, models, schemas
 from database.database import SessionLocal
 from utils.audit import audit_event
@@ -14,8 +14,6 @@ from utils.time import utc_now
 from ._protocol_base import _ProtocolBase
 
 logger = setup_logger(__name__)
-_CLIENT_OPERATION_ID = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
-_CHANNELS = {"public", "whisper"}
 
 
 @dataclass(frozen=True)
@@ -93,8 +91,8 @@ def _load_chat_history(
     count: int,
     before_id: int | None,
     after_id: int | None,
-    channel,
-    requested_user_id,
+    channel: str | None,
+    requested_user_id: int | None,
     viewer_user_id: int | None,
     viewer_is_moderator: bool,
 ) -> tuple[list[dict], int | None] | None:
@@ -192,16 +190,14 @@ class _ChatMixin(_ProtocolBase):
 
     async def handle_chat(self, msg: Message, client_id: str) -> Message:
         """Persist a chat message and broadcast it to other visible clients."""
-        if not msg.data:
-            return Message(MessageType.ERROR, {'error': 'No data provided in chat message'})
+        if not is_chat_submission(msg.data):
+            return Message(MessageType.ERROR, {'error': 'Invalid chat submission'})
 
         session_id = self._get_session_id(msg)
         if session_id is None:
             return Message(MessageType.ERROR, {'error': 'No session available for chat persistence'})
 
         message_payload = msg.data.get('message') or {}
-        if not isinstance(message_payload, dict):
-            return Message(MessageType.ERROR, {'error': 'chat message must be an object'})
 
         client_info = self._get_client_info(client_id)
         user_id = self._get_user_id(msg, client_id)
@@ -209,41 +205,36 @@ class _ChatMixin(_ProtocolBase):
         text = message_payload.get('text') or msg.data.get('text')
         if not isinstance(text, str) or not text.strip():
             return Message(MessageType.ERROR, {'error': 'Chat message text is required'})
-        if len(text) > 500:
-            return Message(MessageType.ERROR, {'error': 'Chat message too long'})
 
         if user_id is None:
             return Message(MessageType.ERROR, {'error': 'Authenticated user is required'})
 
-        client_operation_id = str(
+        client_operation_id = (
             message_payload.get('client_operation_id')
             or message_payload.get('id')
             or msg.data.get('client_operation_id')
-            or msg.data.get('message_id')
-            or ''
+            or msg.data['message_id']
         )
-        if not _CLIENT_OPERATION_ID.fullmatch(client_operation_id):
-            return Message(MessageType.ERROR, {'error': 'Invalid chat client operation id'})
-
-        channel = str(msg.data.get('channel') or message_payload.get('channel') or 'public')
-        if channel not in _CHANNELS:
-            return Message(MessageType.ERROR, {'error': 'Invalid chat channel'})
-        recipient_user_id = msg.data.get('recipient_user_id') or message_payload.get('recipient_user_id')
+        outer_channel, inner_channel = msg.data.get('channel'), message_payload.get('channel')
+        if outer_channel and inner_channel and outer_channel != inner_channel:
+            return Message(MessageType.ERROR, {'error': 'Conflicting chat channels'})
+        channel = outer_channel or inner_channel or 'public'
+        outer_recipient, inner_recipient = msg.data.get('recipient_user_id'), message_payload.get('recipient_user_id')
+        if outer_recipient is not None and inner_recipient is not None and int(outer_recipient) != int(inner_recipient):
+            return Message(MessageType.ERROR, {'error': 'Conflicting whisper recipients'})
+        recipient_user_id = outer_recipient if outer_recipient is not None else inner_recipient
         table_id = msg.data.get('table_id') or message_payload.get('table_id')
-        attachments = msg.data.get('attachments') or message_payload.get('attachments')
-        client_timestamp = message_payload.get('timestamp') or msg.data.get('timestamp')
-        if attachments not in (None, []):
-            return Message(MessageType.ERROR, {'error': 'Chat attachments are not supported'})
-        attachments = None
+        client_timestamp = message_payload.get('timestamp')
+        if client_timestamp is None:
+            client_timestamp = msg.data.get('timestamp')
+        if client_timestamp is not None and not math.isfinite(client_timestamp):
+            return Message(MessageType.ERROR, {'error': 'Invalid chat timestamp'})
 
         recipient_id: int | None = None
         if channel == 'whisper':
             if recipient_user_id is None:
                 return Message(MessageType.ERROR, {'error': 'Whisper recipient is required'})
-            try:
-                recipient_id = int(recipient_user_id)
-            except (TypeError, ValueError):
-                return Message(MessageType.ERROR, {'error': 'Whisper recipient is required'})
+            recipient_id = int(recipient_user_id)
             if recipient_id == int(user_id):
                 return Message(MessageType.ERROR, {'error': 'Whisper recipient must be another user'})
         elif recipient_user_id is not None:
@@ -257,10 +248,8 @@ class _ChatMixin(_ProtocolBase):
             'user': username,
             'user_id': user_id,
             'text': text.strip(),
-            'timestamp': client_timestamp or int((msg.timestamp or 0) * 1000),
+            'timestamp': client_timestamp if client_timestamp is not None else int((msg.timestamp or 0) * 1000),
         }
-        if attachments is not None:
-            saved_message_payload['attachments'] = attachments
         if channel:
             saved_message_payload['channel'] = channel
         if recipient_id is not None:
@@ -318,15 +307,12 @@ class _ChatMixin(_ProtocolBase):
 
         data = msg.data or {}
         user_id = self._get_user_id(msg, client_id)
+        if not is_chat_history_request(data):
+            return Message(MessageType.ERROR, {'error': 'Invalid chat history query'})
         requested_count = data.get('count', data.get('limit', 30))
-        if data.get('all') or requested_count == 'all':
-            return Message(MessageType.ERROR, {'error': 'Unbounded chat history is not supported'})
-        try:
-            count = max(1, min(int(requested_count or 30), 100))
-            before_id = int(data['before_id']) if data.get('before_id') is not None else None
-            after_id = int(data['after_id']) if data.get('after_id') is not None else None
-        except (TypeError, ValueError):
-            return Message(MessageType.ERROR, {'error': 'Invalid chat history cursor or count'})
+        count = max(1, min(int(requested_count or 30), 100))
+        before_id = int(data['before_id']) if data.get('before_id') is not None else None
+        after_id = int(data['after_id']) if data.get('after_id') is not None else None
 
         history = await run_blocking(
             _load_chat_history,
@@ -335,7 +321,7 @@ class _ChatMixin(_ProtocolBase):
             before_id=before_id,
             after_id=after_id,
             channel=data.get('channel'),
-            requested_user_id=data.get('user_id'),
+            requested_user_id=int(data['user_id']) if data.get('user_id') is not None else None,
             viewer_user_id=user_id,
             viewer_is_moderator=is_dm(self._get_client_role(client_id)),
         )

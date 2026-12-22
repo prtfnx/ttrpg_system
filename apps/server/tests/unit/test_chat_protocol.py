@@ -212,6 +212,41 @@ async def test_unbounded_history_is_rejected(chat_db):
     assert result.type == MessageType.ERROR
 
 
+@pytest.mark.parametrize('extra,nested', [
+    ({'channel': 'public'}, {'channel': 'whisper', 'recipient_user_id': 2}),
+    ({'channel': 'whisper', 'recipient_user_id': 2}, {'recipient_user_id': 3}),
+    ({'channel': 'whisper', 'recipient_user_id': 2.8}, {}),
+    ({'channel': 'public', 'recipient_user_id': 0}, {}),
+    ({}, {'timestamp': float('nan')}),
+])
+async def test_invalid_submission_never_persists_or_delivers(chat_db, extra, nested):
+    factory, session_id, alice_id, _, _ = chat_db
+    harness = ChatHarness(session_id, alice_id, {'alice': {'user_id': alice_id, 'username': 'Alice'}})
+    submission = _message(**extra)
+    submission.data['message'].update(nested)
+    assert (await harness.handle_chat(submission, 'alice')).type == MessageType.ERROR
+    harness.broadcast_to_session.assert_not_awaited()
+    harness.send_to_client.assert_not_awaited()
+    with factory() as db:
+        assert db.query(models.ChatMessage).count() == 0
+
+
+async def test_flat_submission_and_legacy_history_filters_round_trip(chat_db):
+    _, session_id, alice_id, bob_id, _ = chat_db
+    harness = ChatHarness(session_id, alice_id, {'alice': {'user_id': alice_id, 'username': 'Alice'}})
+    data = {'text': 'hello', 'message_id': 'flat-op', 'timestamp': 0,
+            'channel': 'whisper', 'recipient_user_id': str(bob_id)}
+    receipt = await harness.handle_chat(Message.from_dict({'type': 'chat', 'data': data}), 'alice')
+    row = receipt.data['chat_message']
+    assert row['timestamp'] == 0
+    assert row['recipient_user_id'] == bob_id
+    query = {'limit': '101', 'after_id': '0', 'before_id': str(row['server_cursor'] + 1),
+             'user_id': str(alice_id), 'channel': 'whisper'}
+    history = await harness.handle_chat_request(Message.from_dict({'type': 'chat_request', 'data': query}), 'alice')
+    assert history.data['requested_count'] == 100
+    assert history.data['messages'] == [row]
+
+
 @pytest.mark.asyncio
 async def test_bounded_history_returns_visible_messages(chat_db):
     _, session_id, alice_id, _, _ = chat_db

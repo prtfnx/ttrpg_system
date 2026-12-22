@@ -34,6 +34,8 @@ export type CharacterRollSystemEvent = {
   [key: string]: unknown;
 };
 
+export type ChatChannel = "public" | "whisper" | null;
+
 export type ChatConfirmationData = {
   "message": string;
   "chat_message": PersistedChatRow;
@@ -51,6 +53,20 @@ export type ChatDeliveryData = {
   "session_id": string;
 };
 
+export type ChatEmptyAttachments = Array<unknown> | null;
+
+export type ChatHistoryRequestData = {
+  "count"?: ChatOptionalIntegerInput;
+  "limit"?: ChatOptionalIntegerInput;
+  "before_id"?: ChatOptionalIntegerInput;
+  "after_id"?: ChatOptionalIntegerInput;
+  "user_id"?: ChatOptionalIntegerInput;
+  "channel"?: ChatChannel;
+  "all"?: false;
+};
+
+export type ChatIntegerInput = number | string;
+
 export type ChatModerateData = {
   "message_id": string;
   "action": ChatModerationAction;
@@ -64,7 +80,42 @@ export type ChatModerationData = {
   "message": ModeratedChatRow;
 };
 
-export type ChatWireData = ChatDeliveryData | Record<string, unknown>;
+export type ChatOperationId = string;
+
+export type ChatOptionalIntegerInput = ChatIntegerInput | null;
+
+export type ChatSubmissionData = {
+  "message"?: ChatSubmissionMessage;
+  "text"?: ChatText;
+  "client_operation_id"?: ChatOperationId;
+  "message_id"?: ChatOperationId;
+  "channel"?: ChatChannel;
+  "recipient_user_id"?: ChatOptionalIntegerInput;
+  "table_id"?: ChatTableInput;
+  "timestamp"?: ChatTimestampInput;
+  "attachments"?: ChatEmptyAttachments;
+  [key: string]: unknown;
+};
+
+export type ChatSubmissionMessage = {
+  "text"?: ChatText;
+  "id"?: ChatOperationId;
+  "client_operation_id"?: ChatOperationId;
+  "channel"?: ChatChannel;
+  "recipient_user_id"?: ChatOptionalIntegerInput;
+  "table_id"?: ChatTableInput;
+  "timestamp"?: ChatTimestampInput;
+  "attachments"?: ChatEmptyAttachments;
+  [key: string]: unknown;
+};
+
+export type ChatTableInput = string | null;
+
+export type ChatText = string;
+
+export type ChatTimestampInput = number | null;
+
+export type ChatWireData = ChatDeliveryData | ChatSubmissionData;
 
 export type ModeratedChatRow = PersistedChatRow;
 
@@ -94,6 +145,7 @@ export type PersistedChatRow = {
 
 export interface ChatPayloads {
   "chat": ChatWireData;
+  "chat_request": ChatHistoryRequestData;
   "chat_confirmation": ChatConfirmationData;
   "chat_moderate": ChatModerateData;
   "chat_moderation": ChatModerationData;

@@ -36,6 +36,38 @@ def test_chat_history_validates_every_persisted_row_and_preserves_client_send_sh
             Message.from_dict({'type': 'chat_confirmation', 'data': {**receipt, **change}})
 
 
+@pytest.mark.parametrize('intent', [
+    {'message': {'text': 'Hi', 'id': 'old', 'user': 'display name'}},
+    {'text': 'Hi', 'message': {'client_operation_id': 'op'}, 'channel': 'whisper', 'recipient_user_id': '12'},
+    {'message_id': 'op', 'message': {'text': 'Hi', 'timestamp': 0}},
+    {'text': '🌍' * 500, 'client_operation_id': 'o' * 64, 'attachments': []},
+])
+def test_chat_submission_accepts_supported_id_and_text_locations(intent):
+    assert Message.from_dict({'type': 'chat', 'data': intent}).data == intent
+
+
+@pytest.mark.parametrize('intent', [
+    {}, {'text': 'Missing ID'}, {'message': {'id': 'missing-text'}},
+    {'text': ' ', 'message_id': 'op'}, {'text': '🌍' * 501, 'message_id': 'op'},
+    {'text': 'Hi', 'message_id': True}, {'text': 'Hi', 'message_id': 'a\nb'},
+    {'message': {'text': 'Hi', 'id': 'op', 'attachments': [{}]}},
+    {'text': 'Hi', 'message_id': 'op', 'channel': 'whisper', 'recipient_user_id': 1.5},
+])
+def test_chat_submission_rejects_invalid_inputs(intent):
+    with pytest.raises(ValueError):
+        Message.from_dict({'type': 'chat', 'data': intent})
+
+
+def test_chat_history_query_accepts_defaults_and_bounded_legacy_integer_inputs():
+    assert Message.from_dict({'type': 'chat_request'}).data == {}
+    query = {'limit': '101', 'before_id': None, 'after_id': 0, 'user_id': '2', 'channel': 'public', 'all': False}
+    assert Message.from_dict({'type': 'chat_request', 'data': query}).data == query
+    for invalid in [{'count': 'all'}, {'all': True}, {'count': True}, {'before_id': 1.2},
+                    {'after_id': '9' * 30}, {'user_id': []}, {'channel': 'private'}]:
+        with pytest.raises(ValueError):
+            Message.from_dict({'type': 'chat_request', 'data': invalid})
+
+
 def test_chat_moderation_events_only_carry_the_corresponding_tombstone():
     row = {'id': 'old-message', 'client_operation_id': 'op', 'server_cursor': 4, 'user': 'Unknown',
            'user_id': None, 'channel': 'public', 'timestamp': 0, 'text': '[message redacted]', 'redacted': True}

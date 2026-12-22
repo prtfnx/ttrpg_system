@@ -20,6 +20,7 @@ COMBAT_PAYLOADS = {
 
 CHAT_PAYLOADS = {
     "chat": "chatWireData",
+    "chat_request": "chatHistoryRequestData",
     "chat_confirmation": "chatConfirmationData",
     "chat_moderate": "chatModerateData",
     "chat_moderation": "chatModerationData",

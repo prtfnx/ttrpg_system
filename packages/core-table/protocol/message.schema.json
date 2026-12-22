@@ -1279,10 +1279,76 @@
         }
       ]
     },
+    "chatOperationId": {"type": "string", "minLength": 1, "maxLength": 64, "not": {"pattern": "[^A-Za-z0-9._-]"}},
+    "chatText": {"type": "string", "minLength": 1, "maxLength": 500, "pattern": "\\S"},
+    "chatIntegerInput": {
+      "anyOf": [
+        {"type": "integer", "minimum": -9007199254740991, "maximum": 9007199254740991},
+        {"type": "string", "pattern": "^[+-]?[0-9]{1,18}$"}
+      ]
+    },
+    "chatOptionalIntegerInput": {"anyOf": [{"$ref": "#/$defs/chatIntegerInput"}, {"type": "null"}]},
+    "chatChannel": {"enum": ["public", "whisper", null]},
+    "chatTableInput": {"anyOf": [{"type": "string", "maxLength": 36}, {"type": "null"}]},
+    "chatTimestampInput": {"anyOf": [{"type": "number", "minimum": -8640000000000000, "maximum": 8640000000000000}, {"type": "null"}]},
+    "chatEmptyAttachments": {"anyOf": [{"type": "array", "maxItems": 0}, {"type": "null"}]},
+    "chatSubmissionMessage": {
+      "type": "object",
+      "properties": {
+        "text": {"$ref": "#/$defs/chatText"},
+        "id": {"$ref": "#/$defs/chatOperationId"},
+        "client_operation_id": {"$ref": "#/$defs/chatOperationId"},
+        "channel": {"$ref": "#/$defs/chatChannel"},
+        "recipient_user_id": {"$ref": "#/$defs/chatOptionalIntegerInput"},
+        "table_id": {"$ref": "#/$defs/chatTableInput"},
+        "timestamp": {"$ref": "#/$defs/chatTimestampInput"},
+        "attachments": {"$ref": "#/$defs/chatEmptyAttachments"}
+      }
+    },
+    "chatSubmissionData": {
+      "type": "object",
+      "properties": {
+        "message": {"$ref": "#/$defs/chatSubmissionMessage"},
+        "text": {"$ref": "#/$defs/chatText"},
+        "client_operation_id": {"$ref": "#/$defs/chatOperationId"},
+        "message_id": {"$ref": "#/$defs/chatOperationId"},
+        "channel": {"$ref": "#/$defs/chatChannel"},
+        "recipient_user_id": {"$ref": "#/$defs/chatOptionalIntegerInput"},
+        "table_id": {"$ref": "#/$defs/chatTableInput"},
+        "timestamp": {"$ref": "#/$defs/chatTimestampInput"},
+        "attachments": {"$ref": "#/$defs/chatEmptyAttachments"}
+      },
+      "not": {"required": ["messages"]},
+      "allOf": [
+        {"anyOf": [
+          {"required": ["text"]},
+          {"required": ["message"], "properties": {"message": {"type": "object", "required": ["text"]}}}
+        ]},
+        {"anyOf": [
+          {"required": ["client_operation_id"]}, {"required": ["message_id"]},
+          {"required": ["message"], "properties": {"message": {"type": "object", "anyOf": [
+            {"required": ["client_operation_id"]}, {"required": ["id"]}
+          ]}}}
+        ]}
+      ]
+    },
+    "chatHistoryRequestData": {
+      "type": "object",
+      "properties": {
+        "count": {"$ref": "#/$defs/chatOptionalIntegerInput"},
+        "limit": {"$ref": "#/$defs/chatOptionalIntegerInput"},
+        "before_id": {"$ref": "#/$defs/chatOptionalIntegerInput"},
+        "after_id": {"$ref": "#/$defs/chatOptionalIntegerInput"},
+        "user_id": {"$ref": "#/$defs/chatOptionalIntegerInput"},
+        "channel": {"$ref": "#/$defs/chatChannel"},
+        "all": {"const": false}
+      },
+      "additionalProperties": false
+    },
     "chatWireData": {
       "anyOf": [
         {"$ref": "#/$defs/chatDeliveryData"},
-        {"type": "object", "not": {"required": ["messages"]}}
+        {"$ref": "#/$defs/chatSubmissionData"}
       ]
     },
     "chatConfirmationData": {
@@ -4913,7 +4979,11 @@
     },
     {
       "if": {"properties": {"type": {"const": "chat"}}, "required": ["type"]},
-      "then": {"properties": {"data": {"$ref": "#/$defs/chatWireData"}}}
+      "then": {"required": ["data"], "properties": {"data": {"$ref": "#/$defs/chatWireData"}}}
+    },
+    {
+      "if": {"properties": {"type": {"const": "chat_request"}}, "required": ["type"]},
+      "then": {"properties": {"data": {"$ref": "#/$defs/chatHistoryRequestData"}}}
     },
     {
       "if": {"properties": {"type": {"const": "chat_confirmation"}}, "required": ["type"]},

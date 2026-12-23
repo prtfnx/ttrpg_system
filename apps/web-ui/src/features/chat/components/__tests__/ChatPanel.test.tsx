@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { useGameStore } from '@/store';
@@ -68,6 +68,21 @@ describe('ChatPanel', () => {
     render(<ChatPanel />);
     await userEvent.click(screen.getByRole('button', { name: 'Send' }));
     expect(mockSendMessage).not.toHaveBeenCalled();
+  });
+
+  it('keeps an oversized draft editable and accepts 500 Unicode characters', () => {
+    render(<ChatPanel />);
+    const input = screen.getByRole('textbox', { name: 'Chat message' });
+    const valid = '🌍'.repeat(500);
+    fireEvent.change(input, { target: { value: valid + 'x' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(input).toHaveValue(valid + 'x');
+    expect(screen.getByRole('alert')).toHaveTextContent('500 characters');
+    expect(mockSendMessage).not.toHaveBeenCalled();
+    fireEvent.change(input, { target: { value: valid } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(mockSendMessage).toHaveBeenCalledWith(valid);
+    expect(input).toHaveValue('');
   });
 
   it('rejects unsupported slash commands instead of sending public text', async () => {

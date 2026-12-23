@@ -4,6 +4,7 @@ import { createMessage, isChatConfirmation, isChatModerationEvent, MessageType, 
 import type { ChatHistoryRequestData, ChatModerateData, ChatModerationAction, ChatSubmissionData } from '@lib/websocket/chat.generated';
 import { useCallback, useEffect } from 'react';
 import { useChatStore } from '../chatStore';
+import { chatLengthError } from '../chatText';
 
 const DEFAULT_HISTORY_COUNT = 30;
 const MAX_HISTORY_PAGE = 100;
@@ -108,7 +109,7 @@ export function useChatWebSocket(_url: string, user: string) {
 
   const sendOperation = useCallback((text: string, operationId: string, timestamp: number, optimistic = true) => {
     const trimmed = text.trim();
-    if (!trimmed || trimmed.length > 500) return false;
+    if (!trimmed || chatLengthError(trimmed)) return false;
     if (optimistic) {
       useChatStore.getState().addMessage({
         id: operationId,

@@ -128,6 +128,22 @@ describe('ChatOverlay — settings panel', () => {
 });
 
 describe('ChatOverlay — send message', () => {
+  it('keeps all 500 emoji available to send after correcting a too-long draft', () => {
+    render(<ChatOverlay />);
+    fireEvent.mouseEnter(screen.getByText('💬 Chat').closest('div')!.parentElement!);
+    const input = screen.getByRole('textbox');
+    const valid = '🌍'.repeat(500);
+    expect(input).not.toHaveAttribute('maxlength');
+    fireEvent.change(input, { target: { value: valid + 'x' } });
+    fireEvent.submit(input.closest('form')!);
+    expect(input).toHaveValue(valid + 'x');
+    expect(screen.getByRole('alert')).toHaveTextContent('500 characters');
+    expect(mockSendMessage).not.toHaveBeenCalled();
+    fireEvent.change(input, { target: { value: valid } });
+    fireEvent.submit(input.closest('form')!);
+    expect(mockSendMessage).toHaveBeenCalledWith(valid);
+  });
+
   it('calls sendMessage on form submit and clears input', async () => {
     render(<ChatOverlay />);
     const overlay = screen.getByText('💬 Chat').closest('div')!.parentElement!;

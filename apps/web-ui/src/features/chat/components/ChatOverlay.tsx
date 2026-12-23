@@ -3,6 +3,7 @@ import { Settings, X } from 'lucide-react';
 import React, { useEffect, useRef, useState } from 'react';
 import { useAuth } from '../../auth';
 import { useChatStore } from '../chatStore';
+import { chatLengthError } from '../chatText';
 import { useChatWebSocket } from '../hooks/useChatWebSocket';
 import styles from './ChatOverlay.module.css';
 
@@ -50,6 +51,7 @@ export function ChatOverlay() {
   const [settings, setSettings] = useState<OverlaySettings>(loadSettings);
   const [focused, setFocused] = useState(false);
   const [input, setInput] = useState('');
+  const lengthError = chatLengthError(input);
   const [showSettings, setShowSettings] = useState(false);
   const [, setTick] = useState(0); // forces re-render for message expiry
 
@@ -94,7 +96,7 @@ export function ChatOverlay() {
   function handleSend(e: React.FormEvent) {
     e.preventDefault();
     const text = input.trim();
-    if (!text) return;
+    if (!text || lengthError) return;
     sendMessage(text);
     setInput('');
   }
@@ -178,6 +180,7 @@ export function ChatOverlay() {
       </div>
 
       {/* Input — only when focused */}
+      {focused && lengthError && <div role="alert">{lengthError}</div>}
       {focused && (
         <form onSubmit={handleSend} className={styles.inputRow}>
           <input
@@ -186,10 +189,10 @@ export function ChatOverlay() {
             value={input}
             onChange={e => setInput(e.target.value)}
             placeholder="Say something…"
-            maxLength={500}
+            aria-invalid={Boolean(lengthError)}
             autoComplete="off"
           />
-          <button type="submit" className={styles.sendBtn}>Send</button>
+          <button type="submit" className={styles.sendBtn} disabled={Boolean(lengthError)}>Send</button>
         </form>
       )}
     </div>

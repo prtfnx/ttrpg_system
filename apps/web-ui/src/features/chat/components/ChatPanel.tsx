@@ -4,6 +4,7 @@ import { config } from '@shared/config/appConfig';
 import { useEffect, useRef, useState } from 'react';
 import { useAuth } from '../../auth';
 import { useChatStore } from '../chatStore';
+import { chatLengthError } from '../chatText';
 import { useChatWebSocket } from '../hooks/useChatWebSocket';
 import styles from './ChatPanel.module.css';
 
@@ -14,6 +15,7 @@ export function ChatPanel() {
   const canModerate = isDM(sessionRole);
   const { sendMessage, retryMessage, loadOlderMessages, moderateMessage } = useChatWebSocket(config.getWebSocketUrl(), user?.username || 'Anonymous');
   const [input, setInput] = useState('');
+  const lengthError = chatLengthError(input);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
@@ -25,7 +27,7 @@ export function ChatPanel() {
   }, [messages]);
 
   const handleSend = () => {
-    if (input.trim()) {
+    if (input.trim() && !lengthError) {
       const message = input.trim();
       setErrorMessage(null); // Clear previous errors
       
@@ -99,9 +101,9 @@ export function ChatPanel() {
           </div>
           );
         })}
-        {errorMessage && (
-          <div className={styles.errorMsg}>
-            <strong>Error:</strong> <span>{errorMessage}</span>
+        {(lengthError || errorMessage) && (
+          <div className={styles.errorMsg} role="alert">
+            <strong>Error:</strong> <span>{lengthError || errorMessage}</span>
           </div>
         )}
         <div ref={messagesEndRef} />
@@ -110,13 +112,14 @@ export function ChatPanel() {
         <input
           type="text"
           aria-label="Chat message"
+          aria-invalid={Boolean(lengthError)}
           value={input}
           onChange={e => setInput(e.target.value)}
           onKeyDown={e => { if (e.key === 'Enter') handleSend(); }}
           placeholder="Type a message..."
           className={styles.input}
         />
-        <button type="button" className={styles.sendBtn} onClick={handleSend}>
+        <button type="button" className={styles.sendBtn} disabled={Boolean(lengthError)} onClick={handleSend}>
           Send
         </button>
       </div>

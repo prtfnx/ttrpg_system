@@ -1,10 +1,12 @@
 import math
 import uuid
 from dataclasses import dataclass
+from functools import partial
 
 from core_table.protocol import Message, MessageType, is_chat_history_request, is_chat_submission
 from database import crud, models, schemas
 from database.database import SessionLocal
+from sqlalchemy.exc import IntegrityError
 from utils.audit import audit_event
 from utils.blocking import run_blocking
 from utils.logger import setup_logger
@@ -32,52 +34,53 @@ class _ChatModerationResult:
     error: str | None = None
 
 
-def _persist_chat_message(
-    *,
-    session_id: int,
-    user_id: int,
-    username: str,
-    channel: str,
-    recipient_id: int | None,
-    table_id,
-    text: str,
-    client_operation_id: str,
-    server_message_id: str,
-    saved_message_payload: dict,
-    client_timestamp,
-) -> _ChatWriteResult:
+def _replay_chat_message(saved: models.ChatMessage, intent: schemas.ChatMessageCreate) -> _ChatWriteResult:
+    # Compare the saved content even when its public projection is a moderation tombstone.
+    if (
+        saved.system_event_json is not None
+        or saved.text != intent.text
+        or saved.channel != intent.channel
+        or saved.recipient_user_id != intent.recipient_user_id
+        or (saved.table_id or None) != intent.table_id
+        or saved.client_timestamp != intent.client_timestamp
+    ):
+        return _ChatWriteResult(error="Chat operation ID already belongs to a different submission")
+    return _ChatWriteResult(payload=saved.to_dict())
+
+
+def _persist_chat_message(intent: schemas.ChatMessageCreate) -> _ChatWriteResult:
     """Persist one message with a worker-owned SQLAlchemy session."""
+    if intent.user_id is None:
+        return _ChatWriteResult(error="Authenticated user is required")
     db = SessionLocal()
+    find_operation = partial(
+        crud.get_chat_message_by_client_operation, db,
+        session_id=intent.session_id, user_id=intent.user_id,
+        client_operation_id=intent.client_operation_id,
+    )
     try:
-        if recipient_id is not None:
+        existing = find_operation()
+        if existing is not None:
+            return _replay_chat_message(existing, intent)
+
+        if intent.recipient_user_id is not None:
             recipient = db.query(models.GamePlayer.id).filter(
-                models.GamePlayer.session_id == session_id,
-                models.GamePlayer.user_id == recipient_id,
+                models.GamePlayer.session_id == intent.session_id,
+                models.GamePlayer.user_id == intent.recipient_user_id,
             ).first()
             if recipient is None:
                 return _ChatWriteResult(error="Whisper recipient is not in this session")
 
-        existing = crud.get_chat_message_by_client_operation(
-            db,
-            session_id=session_id,
-            user_id=user_id,
-            client_operation_id=client_operation_id,
-        )
-        saved = existing or crud.create_chat_message(db, schemas.ChatMessageCreate(
-            message_id=server_message_id,
-            client_operation_id=client_operation_id,
-            session_id=session_id,
-            user_id=user_id,
-            username=username,
-            channel=channel,
-            recipient_user_id=recipient_id,
-            table_id=table_id,
-            text=text,
-            message_json=saved_message_payload,
-            attachments=None,
-            client_timestamp=float(client_timestamp) if client_timestamp is not None else None,
-        ))
-        return _ChatWriteResult(payload=saved.to_dict(), created=existing is None)
+        try:
+            saved = crud.create_chat_message(db, intent)
+        except IntegrityError:
+            # A competing insert may have committed between our lookup and write.
+            db.rollback()
+            existing = find_operation()
+            if existing is None:
+                raise
+            return _replay_chat_message(existing, intent)
+        return _ChatWriteResult(payload=saved.to_dict(), created=True)
     except Exception:
         logger.exception("Chat persistence failed")
         return _ChatWriteResult(error="Chat message could not be persisted")
@@ -223,7 +226,7 @@ class _ChatMixin(_ProtocolBase):
         if outer_recipient is not None and inner_recipient is not None and int(outer_recipient) != int(inner_recipient):
             return Message(MessageType.ERROR, {'error': 'Conflicting whisper recipients'})
         recipient_user_id = outer_recipient if outer_recipient is not None else inner_recipient
-        table_id = msg.data.get('table_id') or message_payload.get('table_id')
+        table_id = msg.data.get('table_id') or message_payload.get('table_id') or None
         client_timestamp = message_payload.get('timestamp')
         if client_timestamp is None:
             client_timestamp = msg.data.get('timestamp')
@@ -257,20 +260,20 @@ class _ChatMixin(_ProtocolBase):
         if table_id:
             saved_message_payload['table_id'] = table_id
 
-        persistence = await run_blocking(
-            _persist_chat_message,
+        intent = schemas.ChatMessageCreate(
+            message_id=server_message_id,
+            client_operation_id=client_operation_id,
             session_id=session_id,
-            user_id=int(user_id),
+            user_id=user_id,
             username=username,
             channel=channel,
-            recipient_id=recipient_id,
+            recipient_user_id=recipient_id,
             table_id=table_id,
             text=text.strip(),
-            client_operation_id=client_operation_id,
-            server_message_id=server_message_id,
-            saved_message_payload=saved_message_payload,
+            message_json=saved_message_payload,
             client_timestamp=client_timestamp,
         )
+        persistence = await run_blocking(_persist_chat_message, intent=intent)
         if persistence.error:
             return Message(MessageType.ERROR, {'error': persistence.error})
         if persistence.payload is None:

@@ -2177,6 +2177,51 @@ def test_postgresql_rejects_invalid_foreign_keys(postgresql_engine):
             transaction.rollback()
 
 
+@pytest.mark.parametrize("second_text", ["same text", "different text"])
+def test_competing_chat_sends_settle_the_same_operation(session_operations_postgresql, monkeypatch, second_text):
+    from concurrent.futures import ThreadPoolExecutor
+
+    from database.schemas import ChatMessageCreate
+    from service.protocol import chat
+
+    game = session_operations_postgresql
+    monkeypatch.setattr(chat, "SessionLocal", game.factory)
+    create = chat.crud.create_chat_message
+    barrier = threading.Barrier(2)
+
+    def competing_insert(db, intent):
+        barrier.wait(timeout=5)
+        return create(db, intent)
+
+    monkeypatch.setattr(chat.crud, "create_chat_message", competing_insert)
+
+    def submit(text):
+        return chat._persist_chat_message(ChatMessageCreate(
+            message_id=str(uuid.uuid4()), client_operation_id="same-send",
+            session_id=game.session_id, user_id=game.actor_id,
+            text=text, message_json={}, client_timestamp=1_766_125_245_123,
+        ))
+
+    try:
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            pending = [executor.submit(submit, text) for text in ("same text", second_text)]
+            results = [task.result(timeout=10) for task in pending]
+        created, = (result for result in results if result.created)
+        replayed, = (result for result in results if not result.created)
+        with game.factory() as db:
+            row = db.query(models.ChatMessage).filter_by(session_id=game.session_id).one().to_dict()
+        assert created.payload == row
+        if second_text == "same text":
+            assert replayed.payload == row
+            assert replayed.error is None
+        else:
+            assert replayed.payload is None
+            assert replayed.error == "Chat operation ID already belongs to a different submission"
+    finally:
+        with game.factory.begin() as db:
+            db.query(models.ChatMessage).filter_by(session_id=game.session_id).delete()
+
+
 def _run_competing_inserts(
     engine,
     statement: str,

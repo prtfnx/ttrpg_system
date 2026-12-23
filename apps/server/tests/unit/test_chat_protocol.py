@@ -1,5 +1,6 @@
 # pyright: reportAttributeAccessIssue=false, reportIncompatibleMethodOverride=false
 
+import asyncio
 import threading
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
@@ -11,7 +12,6 @@ from service.protocol import chat as chat_module
 from service.protocol.chat import _ChatMixin
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
-from sqlalchemy.pool import StaticPool
 
 
 class ChatHarness(_ChatMixin):
@@ -39,11 +39,9 @@ class ChatHarness(_ChatMixin):
 
 
 @pytest.fixture()
-def chat_db(monkeypatch):
+def chat_db(monkeypatch, tmp_path):
     engine = create_engine(
-        "sqlite:///:memory:",
-        connect_args={"check_same_thread": False},
-        poolclass=StaticPool,
+        f"sqlite:///{tmp_path / 'chat.db'}",
     )
     session_factory = sessionmaker(bind=engine)
     models.Base.metadata.create_all(engine)
@@ -60,13 +58,15 @@ def chat_db(monkeypatch):
         models.GamePlayer(session_id=session.id, user_id=alice.id, role="owner"),
         models.GamePlayer(session_id=session.id, user_id=bob.id, role="player"),
     ])
+    ids = session.id, alice.id, bob.id, outsider.id
     db.commit()
-
-    import service.protocol.chat as chat_module
+    db.close()
 
     monkeypatch.setattr(chat_module, "SessionLocal", session_factory)
-    yield session_factory, session.id, alice.id, bob.id, outsider.id
-    db.close()
+    try:
+        yield session_factory, *ids
+    finally:
+        engine.dispose()
 
 
 def _message(operation_id="operation-1", **data):
@@ -158,6 +158,102 @@ async def test_whisper_is_visible_live_and_in_history_to_dm(chat_db):
     )
     assert result.data["messages"][0]["text"] == "secret"
     assert Message.from_json(result.to_json()).data == result.data
+
+
+@pytest.mark.parametrize("change", ["text", "channel", "recipient", "table_id", "timestamp"])
+async def test_chat_operation_id_rejects_a_changed_submission(chat_db, change):
+    factory, session_id, alice_id, bob_id, third_user_id = chat_db
+    with factory.begin() as db:
+        db.add(models.GamePlayer(session_id=session_id, user_id=third_user_id, role="player"))
+    clients = {
+        "alice-client": {"user_id": alice_id, "username": "alice"},
+        "bob-client": {"user_id": bob_id, "username": "bob"},
+        "third-client": {"user_id": third_user_id, "username": "third"},
+    }
+    harness = ChatHarness(session_id, alice_id, clients)
+    data = {
+        "client_operation_id": "first",
+        "text": "secret",
+        "channel": "whisper",
+        "recipient_user_id": bob_id,
+        "table_id": "first-table",
+        "timestamp": 123,
+    }
+    accepted = await harness.handle_chat(Message(MessageType.CHAT, data), "alice-client")
+    assert accepted.type == MessageType.CHAT_CONFIRMATION
+    changes = {
+        "text": {"text": "changed"},
+        "channel": {"channel": "public", "recipient_user_id": None},
+        "recipient": {"recipient_user_id": third_user_id},
+        "table_id": {"table_id": "second-table"},
+        "timestamp": {"timestamp": 124},
+    }
+    response = await harness.handle_chat(Message(MessageType.CHAT, {**data, **changes[change]}), "alice-client")
+
+    assert response.type == MessageType.ERROR
+    assert response.data == {"error": "Chat operation ID already belongs to a different submission"}
+    harness.broadcast_to_session.assert_not_awaited()
+    assert [call.args[1] for call in harness.send_to_client.await_args_list] == ["bob-client"]
+    with factory() as db:
+        row = db.query(models.ChatMessage).one()
+        assert row.to_dict() == accepted.data["chat_message"]
+
+
+async def test_chat_retry_returns_the_current_tombstone_after_recipient_leaves(chat_db):
+    factory, session_id, alice_id, bob_id, _ = chat_db
+    harness = ChatHarness(session_id, alice_id, {"alice-client": {"user_id": alice_id, "username": "alice"}})
+    original = await harness.handle_chat(
+        _message(channel="whisper", recipient_user_id=bob_id), "alice-client",
+    )
+    row_id = original.data["chat_message"]["id"]
+    redacted = await harness.handle_chat_moderate(
+        Message(MessageType.CHAT_MODERATE, {"action": "redact", "message_id": row_id}), "alice-client",
+    )
+    with factory.begin() as db:
+        db.query(models.GamePlayer).filter_by(session_id=session_id, user_id=bob_id).delete()
+    retry = await harness.handle_chat(Message(MessageType.CHAT, {
+        "client_operation_id": "operation-1", "text": " secret ", "channel": "whisper",
+        "recipient_user_id": str(bob_id), "timestamp": 123.0,
+    }), "alice-client")
+
+    assert retry.type == MessageType.CHAT_CONFIRMATION
+    assert retry.data["chat_message"] == redacted.data["message"]
+    assert retry.data["chat_message"]["text"] == "[message redacted]"
+    harness.broadcast_to_session.assert_not_awaited()
+    harness.send_to_client.assert_not_awaited()
+
+
+@pytest.mark.parametrize("second_text", ["secret", "changed"])
+async def test_competing_chat_writes_publish_once_and_compare_the_winner(chat_db, monkeypatch, second_text):
+    factory, session_id, alice_id, _, _ = chat_db
+    harness = ChatHarness(session_id, alice_id, {"alice-client": {"user_id": alice_id, "username": "alice"}})
+    create = chat_module.crud.create_chat_message
+    insert_barrier = threading.Barrier(2)
+
+    def competing_insert(db, intent):
+        insert_barrier.wait(timeout=5)
+        return create(db, intent)
+
+    monkeypatch.setattr(chat_module.crud, "create_chat_message", competing_insert)
+    results = await asyncio.gather(
+        harness.handle_chat(_message(), "alice-client"),
+        harness.handle_chat(Message(MessageType.CHAT, {
+            "client_operation_id": "operation-1", "text": second_text, "timestamp": 123,
+        }), "alice-client"),
+    )
+
+    with factory() as db:
+        row = db.query(models.ChatMessage).one().to_dict()
+    harness.broadcast_to_session.assert_awaited_once()
+    assert harness.broadcast_to_session.await_args.args[0].data["message"] == row
+    if second_text == "secret":
+        assert [result.type for result in results] == [MessageType.CHAT_CONFIRMATION] * 2
+        assert [result.data["chat_message"] for result in results] == [row, row]
+    else:
+        winner = 0 if row["text"] == "secret" else 1
+        assert results[winner].data["chat_message"] == row
+        assert results[1 - winner].type == MessageType.ERROR
+        assert results[1 - winner].data == {"error": "Chat operation ID already belongs to a different submission"}
 
 
 @pytest.mark.asyncio

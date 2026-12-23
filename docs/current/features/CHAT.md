@@ -5,7 +5,7 @@ Audience: contributors changing chat delivery, history, privacy, or chat UI.
 Status: current but partial. Delivery, retention, moderation and DM whisper
 visibility are implemented. Export and attachment support remain product work.
 
-Last source audit: 2026-12-22
+Last source audit: 2026-12-23
 
 ## Ownership
 
@@ -28,7 +28,15 @@ Last source audit: 2026-12-22
 6. Public messages broadcast to the session. Whispers go to the sender,
    recipient and connected DMs; history applies the same DM visibility policy.
 7. Confirmation or error moves the pending row to sent or failed. Retrying uses
-   the same operation id and does not rebroadcast a committed duplicate.
+   the same operation ID. An exact retry returns the current saved row without
+   rebroadcasting it.
+
+The operation ID is scoped to the authenticated sender and session. The server
+compares trimmed text, channel, recipient, table, and client timestamp using the
+saved columns. Reusing the ID with different values returns an error. Competing
+writes resolve against the row that committed first. A retry of a moderated
+message returns its current tombstone, even if the original whisper recipient
+has since left the session.
 
 The browser sends a flat `chat` payload with `text`, `client_operation_id`,
 and a timestamp in milliseconds. Retry preserves that timestamp and operation

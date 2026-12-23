@@ -186,8 +186,12 @@ Server handlers enforce the role rules:
 - Combat token movement is rejected unless it goes through
   `combat_command`, except for the DM table-edit override.
 
-Preview messages are live UI hints. They broadcast drag, resize, or rotate
-state after the same control check, but do not write the database.
+Preview messages are live UI hints. The server broadcasts drag, resize, or
+rotate samples after checking control. Only committed operations write sprite
+state. The canvas drops pending samples on a table switch and cancels the
+matching sprite and operation when a gesture commits. The transport coalesces
+samples by table, sprite, and operation, drops expired sprite previews before
+sending, and discards queued previews when the socket is lost.
 
 ## Persistence
 

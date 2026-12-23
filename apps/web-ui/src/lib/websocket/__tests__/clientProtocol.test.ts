@@ -257,6 +257,50 @@ describe('WebClientProtocol', () => {
       expect(ws.send).toHaveBeenCalled();
     } finally { protocol.disconnect(); }
   });
+
+  it('coalesces both sprite ID spellings and keeps other previews when sending a commit', () => {
+    const protocol = makeProtocol(); const ws = makeOpenWs(protocol);
+    const data = { table_id: 'table-abc', x: 1, y: 2 };
+    const move = createMessage(MessageType.SPRITE_DRAG_PREVIEW, { ...data, sprite_id: 'one', sequence: 1 });
+    const latest = createMessage(MessageType.SPRITE_DRAG_PREVIEW, { ...data, id: 'one', sequence: 2 });
+    const other = createMessage(MessageType.SPRITE_DRAG_PREVIEW, { ...data, sprite_id: 'two', sequence: 1 });
+    const resize = createMessage(MessageType.SPRITE_RESIZE_PREVIEW, {
+      table_id: 'table-abc', id: 'one', width: 20, height: 30,
+    });
+    try {
+      [move, latest, other, resize].forEach(message => protocol.sendMessage(message));
+      protocol.sendBatch();
+      expect(JSON.parse(ws.send.mock.calls[0][0]).data.messages.map((message: Message) => message.message_id))
+        .toEqual([latest.message_id, other.message_id, resize.message_id]);
+
+      const tail = createMessage(MessageType.SPRITE_DRAG_PREVIEW, { ...data, sprite_id: 'one', sequence: 3 });
+      const commit = createMessage(MessageType.SPRITE_MOVE, {
+        table_id: 'table-abc', sprite_id: 'one', from: { x: 0, y: 0 }, to: { x: 1, y: 2 },
+      });
+      protocol.sendMessage(tail);
+      protocol.sendMessage(resize);
+      protocol.sendMessage(commit);
+      protocol.sendBatch();
+      expect(JSON.parse(ws.send.mock.calls[1][0]).data.messages.map((message: Message) => message.message_id))
+        .toEqual([resize.message_id, commit.message_id]);
+    } finally { protocol.disconnect(); }
+  });
+
+  it('drops an expired sprite preview before it reaches the wire', () => {
+    vi.useFakeTimers();
+    const protocol = makeProtocol(); const ws = makeOpenWs(protocol);
+    try {
+      protocol.sendMessage(createMessage(MessageType.SPRITE_ROTATE_PREVIEW, {
+        table_id: 'table-abc', id: 'one', rotation: 30, expires_at: Date.now() + 100,
+      }));
+      vi.setSystemTime(Date.now() + 101);
+      expect(protocol.sendBatch()).toBe(true);
+      expect(ws.send).not.toHaveBeenCalled();
+    } finally {
+      protocol.disconnect();
+      vi.useRealTimers();
+    }
+  });
   it('allows recovery progress but never extends its sixty-second hard deadline', () => {
     vi.useFakeTimers();
     const protocol = makeProtocol(); const ws = makeOpenWs(protocol);
@@ -539,6 +583,9 @@ describe('WebClientProtocol', () => {
     const protocol = makeProtocol(); const ws = makeOpenWs(protocol);
     const setting = createMessage(MessageType.TABLE_SETTINGS_UPDATE, { table_id: 'table-abc', grid_cell_px: 80 });
     try {
+      protocol.sendMessage(createMessage(MessageType.SPRITE_DRAG_PREVIEW, {
+        table_id: 'table-abc', id: 'one', x: 1, y: 2, sequence: 1,
+      }));
       protocol.sendMessage(setting);
       ws.send.mockImplementationOnce(() => { throw new Error('transport'); });
       expect(protocol.sendMessage(createMessage(MessageType.TABLE_REQUEST, { table_id: 'table-abc' }))).toBe(false);

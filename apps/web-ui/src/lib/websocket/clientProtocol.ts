@@ -75,6 +75,13 @@ export interface ProtocolConnectionDiagnostics {
 
 let protocolInstanceSequence = 0;
 
+const SPRITE_PREVIEW_FOR_COMMIT: Partial<Record<MessageType, MessageType>> = {
+  [MessageType.SPRITE_MOVE]: MessageType.SPRITE_DRAG_PREVIEW,
+  [MessageType.SPRITE_SCALE]: MessageType.SPRITE_RESIZE_PREVIEW,
+  [MessageType.SPRITE_ROTATE]: MessageType.SPRITE_ROTATE_PREVIEW,
+};
+const SPRITE_PREVIEW_TYPES = new Set(Object.values(SPRITE_PREVIEW_FOR_COMMIT));
+
 
 export class WebClientProtocol {
   private static readonly PAINT_PREVIEW_BUFFER_LIMIT_BYTES = 64 * 1024;
@@ -177,8 +184,10 @@ export class WebClientProtocol {
 
     if (PREVIEW_MESSAGES.has(msg.type)) {
       if (this.websocket.bufferedAmount > 64 * 1024) return;
-      this.batchQueue = this.batchQueue.filter(item => item.type !== msg.type
-        || item.data?.table_id !== msg.data?.table_id || item.data?.id !== msg.data?.id);
+      const spritePreview = SPRITE_PREVIEW_TYPES.has(msg.type);
+      const id = msg.data?.id ?? (spritePreview ? msg.data?.sprite_id : undefined);
+      this.batchQueue = this.batchQueue.filter(item => item.type !== msg.type || item.data?.table_id !== msg.data?.table_id
+        || (item.data?.id ?? (spritePreview ? item.data?.sprite_id : undefined)) !== id);
     }
 
     this.batchQueue.push(msg);
@@ -202,6 +211,9 @@ export class WebClientProtocol {
       this.batchTimer = null;
     }
     
+    const now = Date.now();
+    this.batchQueue = this.batchQueue.filter(message => !SPRITE_PREVIEW_TYPES.has(message.type)
+      || typeof message.data?.expires_at !== 'number' || message.data.expires_at > now);
     if (this.batchQueue.length === 0) {
       return true;
     }
@@ -330,9 +342,12 @@ export class WebClientProtocol {
         if (creation) { creation.commands.push(message); return true; }
       }
     }
-    if (new Set<MessageType>([MessageType.SPRITE_MOVE, MessageType.SPRITE_SCALE, MessageType.SPRITE_ROTATE]).has(message.type)) {
-      this.batchQueue = this.batchQueue.filter(item => !PREVIEW_MESSAGES.has(item.type)
-        || item.data?.table_id !== message.data?.table_id || item.data?.id !== message.data?.sprite_id);
+    const previewType = SPRITE_PREVIEW_FOR_COMMIT[message.type];
+    if (previewType) {
+      this.batchQueue = this.batchQueue.filter(item => item.type !== previewType
+        || item.data?.table_id !== message.data?.table_id
+        || (item.data?.id ?? item.data?.sprite_id) !== message.data?.sprite_id
+        || (message.data?.preview_id !== undefined && item.data?.preview_id !== message.data.preview_id));
     }
 
     if (critical.includes(message.type)) {
@@ -919,8 +934,7 @@ export class WebClientProtocol {
           this.settingsBuffer.connectionLost();
           this.operationRecovery.connectionLost();
           this.planRecovery.connectionLost();
-          this.batchQueue = this.batchQueue.filter(message => message.type !== MessageType.COMBAT_COMMAND);
-          this.messageQueue = this.messageQueue.filter(message => message.type !== MessageType.COMBAT_COMMAND);
+          this.discardSocketScopedMessages();
           this.awaitingWelcome = true;
           if (this.operationRecovery.usesJournal()) {
             this.batchQueue = this.batchQueue.filter(message => !this.operationRecovery.owns(message.message_id));
@@ -1054,14 +1068,8 @@ export class WebClientProtocol {
   }
 
   private prepareSpritePreviewScope(message: Message): void {
-    const previewKinds = new Map<MessageType, string>([
-      [MessageType.SPRITE_DRAG_PREVIEW, 'move'], [MessageType.SPRITE_RESIZE_PREVIEW, 'resize'],
-      [MessageType.SPRITE_ROTATE_PREVIEW, 'rotate'],
-    ]);
-    const commitKinds = new Map<MessageType, string>([
-      [MessageType.SPRITE_MOVE, 'move'], [MessageType.SPRITE_SCALE, 'resize'], [MessageType.SPRITE_ROTATE, 'rotate'],
-    ]);
-    const preview = previewKinds.get(message.type), kind = preview ?? commitKinds.get(message.type);
+    const preview = SPRITE_PREVIEW_TYPES.has(message.type);
+    const kind = preview ? message.type : SPRITE_PREVIEW_FOR_COMMIT[message.type];
     const data = message.data;
     if (!kind || !data || typeof data.table_id !== 'string') return;
     const id = preview ? data.id ?? data.sprite_id : data.sprite_id;
@@ -1076,6 +1084,7 @@ export class WebClientProtocol {
       if (this.spritePreviewScopes.size > 512) this.spritePreviewScopes.delete(this.spritePreviewScopes.keys().next().value!);
       data.preview_id = scope.id;
       data.ttl_ms = 1500;
+      data.expires_at ??= Date.now() + 1500;
       data.sequence ??= sequence;
     } else if (existing) {
       data.preview_id ??= existing.id;
@@ -1251,14 +1260,20 @@ export class WebClientProtocol {
     }
   }
 
+  private discardSocketScopedMessages(): void {
+    const canRetain = ({ type }: Message) => type !== MessageType.COMBAT_COMMAND && !PREVIEW_MESSAGES.has(type);
+    this.batchQueue = this.batchQueue.filter(canRetain);
+    this.messageQueue = this.messageQueue.filter(canRetain);
+    this.spritePreviewScopes.clear();
+  }
+
   private closeForReconnect(reason: string): void {
     this.sessionSettingsProbeId = undefined;
     this.unknownTableProbes.clear();
     this.markCharacterUpdatesUncertain();
     this.operationRecovery.connectionLost();
     this.planRecovery.connectionLost();
-    this.batchQueue = this.batchQueue.filter(message => message.type !== MessageType.COMBAT_COMMAND);
-    this.messageQueue = this.messageQueue.filter(message => message.type !== MessageType.COMBAT_COMMAND);
+    this.discardSocketScopedMessages();
     this.awaitingWelcome = true;
     this.settingsBuffer.connectionLost();
     if (this.operationRecovery.usesJournal()) {

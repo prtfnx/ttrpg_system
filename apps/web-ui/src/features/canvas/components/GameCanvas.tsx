@@ -9,6 +9,7 @@ import { useGameModeStore } from '@features/combat/stores/gameModeStore';
 import { isDM } from '@features/session/types/roles';
 import { useOptionalProtocol } from '@lib/api';
 import { useWasmRuntime } from '@lib/wasm/runtime';
+import { onWasmEvent } from '@lib/wasm/wasmEvents';
 import { useOptionalPaintController } from '@features/painting/controller/PaintControllerProvider';
 import type { RenderEngine } from '@lib/wasm/runtime';
 import { DragDropImageHandler } from '@shared/components';
@@ -92,14 +93,18 @@ export const GameCanvas: React.FC = () => {
 
   // Track drag positions so vision rings follow the token during drag
   useEffect(() => {
-    const onDrag = (e: Event) => {
-      const { spriteId, x, y } = (e as CustomEvent).detail ?? {};
-      if (spriteId) dragPositionsRef.current.set(spriteId, { x, y });
-    };
-    const onResize = (e: Event) => {
-      const { spriteId, width, height } = (e as CustomEvent).detail ?? {};
-      if (spriteId && width != null && height != null) dragDimsRef.current.set(spriteId, { w: width, h: height });
-    };
+    const unsubscribeDrag = onWasmEvent('sprite-drag-preview', ({ tableId, spriteId, x, y }) => {
+      if (tableId === useGameStore.getState().activeTableId) dragPositionsRef.current.set(spriteId, { x, y });
+    });
+    const unsubscribeResize = onWasmEvent('sprite-resize-preview', ({ tableId, spriteId, width, height }) => {
+      if (tableId === useGameStore.getState().activeTableId) dragDimsRef.current.set(spriteId, { w: width, h: height });
+    });
+    const unsubscribeTable = useGameStore.subscribe((state, previous) => {
+      if (state.activeTableId !== previous.activeTableId) {
+        dragPositionsRef.current.clear();
+        dragDimsRef.current.clear();
+      }
+    });
     const onMoved = (e: Event) => {
       const d = (e as CustomEvent).detail ?? {};
       const id = d.sprite_id || d.id;
@@ -115,12 +120,11 @@ export const GameCanvas: React.FC = () => {
         dragDimsRef.current.delete(id);
       }
     };
-    window.addEventListener('sprite-drag-preview', onDrag);
-    window.addEventListener('sprite-resize-preview', onResize);
     window.addEventListener('sprite-moved', onMoved);
     return () => {
-      window.removeEventListener('sprite-drag-preview', onDrag);
-      window.removeEventListener('sprite-resize-preview', onResize);
+      unsubscribeDrag();
+      unsubscribeResize();
+      unsubscribeTable();
       window.removeEventListener('sprite-moved', onMoved);
     };
  }, []);

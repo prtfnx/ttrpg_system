@@ -16,7 +16,9 @@ vi.mock('@/store', () => ({ useGameStore: {
 } }));
 afterEach(() => { vi.useRealTimers(); store.activeTableId = 't1'; listeners.clear(); });
 
-function event(type: string, detail: unknown) { window.dispatchEvent(new CustomEvent(type, { detail })); }
+function event(type: string, detail: object) {
+  window.dispatchEvent(new CustomEvent(type, { detail: { tableId: store.activeTableId, ...detail } }));
+}
 
 function switchTable(tableId: string) {
   const previous = { ...store };
@@ -43,6 +45,21 @@ it('does not revive a sample if the user switches away and back before the flush
   switchTable('t1');
   vi.advanceTimersByTime(50);
   expect(send).not.toHaveBeenCalled();
+  hook.unmount();
+});
+
+it('drops samples from the previous rendered table during a switch', () => {
+  vi.useFakeTimers();
+  const send = vi.fn();
+  const hook = renderHook(() => useSpriteDragSync(send));
+  switchTable('t2');
+  event('sprite-drag-preview', { tableId: 't1', spriteId: 'one', x: 10, y: 20 });
+  event('sprite-rotate-preview', { tableId: 't2', spriteId: 'two', rotation: 25 });
+  vi.advanceTimersByTime(50);
+  expect(send).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+    type: MessageType.SPRITE_ROTATE_PREVIEW,
+    data: expect.objectContaining({ table_id: 't2', id: 'two' }),
+  }));
   hook.unmount();
 });
 

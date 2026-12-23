@@ -71,9 +71,9 @@ export type WasmEventMap = {
 
   // WASM → Protocol bridge events
   'spriteAdded': Record<string, never>;
-  'sprite-drag-preview': { spriteId: string; x: number; y: number };
-  'sprite-resize-preview': { spriteId: string; width: number; height: number };
-  'sprite-rotate-preview': { spriteId: string; rotation: number };
+  'sprite-drag-preview': { tableId: string; spriteId: string; x: number; y: number };
+  'sprite-resize-preview': { tableId: string; spriteId: string; width: number; height: number };
+  'sprite-rotate-preview': { tableId: string; spriteId: string; rotation: number };
   'wasm-sprite-operation': {
     spriteId: string;
     operation: 'move' | 'resize' | 'rotate';

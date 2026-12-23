@@ -28,9 +28,9 @@ export function useSpriteDragSync(sendMessage: (message: Message) => void) {
       pending.clear();
     };
 
-    function enqueue(operation: Operation, type: PreviewMessage, spriteId: string, fields: Record<string, number>) {
-      const tableId = useGameStore.getState().activeTableId;
-      if (!tableId || !spriteId || !Object.values(fields).every(Number.isFinite)) return;
+    function enqueue(operation: Operation, type: PreviewMessage, tableId: string, spriteId: string, fields: Record<string, number>) {
+      if (!tableId || tableId !== useGameStore.getState().activeTableId
+        || !spriteId || !Object.values(fields).every(Number.isFinite)) return;
       const expiresAt = Date.now() + PREVIEW_LIFETIME_MS;
       const message = createMessage(type, {
         ...fields, id: spriteId, table_id: tableId, expires_at: expiresAt, sequence: ++sequence.current,
@@ -49,12 +49,12 @@ export function useSpriteDragSync(sendMessage: (message: Message) => void) {
       useGameStore.subscribe((state, previous) => {
         if (state.activeTableId !== previous.activeTableId) clearPending();
       }),
-      onWasmEvent('sprite-drag-preview', ({ spriteId, x, y }) =>
-        enqueue('move', MessageType.SPRITE_DRAG_PREVIEW, spriteId, { x, y })),
-      onWasmEvent('sprite-resize-preview', ({ spriteId, width, height }) =>
-        enqueue('resize', MessageType.SPRITE_RESIZE_PREVIEW, spriteId, { width, height })),
-      onWasmEvent('sprite-rotate-preview', ({ spriteId, rotation }) =>
-        enqueue('rotate', MessageType.SPRITE_ROTATE_PREVIEW, spriteId, { rotation })),
+      onWasmEvent('sprite-drag-preview', ({ tableId, spriteId, x, y }) =>
+        enqueue('move', MessageType.SPRITE_DRAG_PREVIEW, tableId, spriteId, { x, y })),
+      onWasmEvent('sprite-resize-preview', ({ tableId, spriteId, width, height }) =>
+        enqueue('resize', MessageType.SPRITE_RESIZE_PREVIEW, tableId, spriteId, { width, height })),
+      onWasmEvent('sprite-rotate-preview', ({ tableId, spriteId, rotation }) =>
+        enqueue('rotate', MessageType.SPRITE_ROTATE_PREVIEW, tableId, spriteId, { rotation })),
       onWasmEvent('wasm-sprite-operation', ({ operation, spriteId }) => {
         const sample = pending.get(operation);
         if (sample?.spriteId !== spriteId || sample.tableId !== useGameStore.getState().activeTableId) return;

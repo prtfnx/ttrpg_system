@@ -60,10 +60,11 @@ Read [Battle flow](BATTLE_FLOW.md), [Combat commands](reference/COMBAT_COMMANDS.
 ## Remaining scope and limits
 
 All 20 original findings have implemented corrections. Further protocol work
-covers message families incrementally. Combat, chat moderation, delivered
-chat rows, history pages, and delivery confirmations have generated browser
-payload types. Client chat submissions and history query parameters still
-use the existing server handler validation.
+covers message families incrementally. Combat and chat have generated browser payload types. Chat includes
+client submissions, history queries and pages, moderation, live deliveries,
+and confirmations. The server checks the submission contract separately
+because `chat` also carries server deliveries. Other message families remain
+for incremental migration.
 
 - Automated combat supports structured damage and fixed-level healing with
   explicit targets. Areas, upcasting, conditions, summons and prose-only

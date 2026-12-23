@@ -30,6 +30,15 @@ Last source audit: 2026-12-22
 7. Confirmation or error moves the pending row to sent or failed. Retrying uses
    the same operation id and does not rebroadcast a committed duplicate.
 
+The browser sends a flat `chat` payload with `text`, `client_operation_id`,
+and a timestamp in milliseconds. Retry preserves that timestamp and operation
+ID. The server also accepts the older nested `message` object, including
+its `id` alias, and the top-level `message_id` alias. The 500-character
+limit counts Unicode code points. Both composers retain an oversized draft
+so the sender can shorten it.
+
+A whisper requires a recipient in the session. Conflicting channel or
+recipient fields across the two payload locations reject the submission.
 A malformed whisper never falls through to public delivery. Attachment metadata
 is rejected until it can reference an authorized asset.
 
@@ -40,7 +49,12 @@ the event-loop thread, so database latency does not pause unrelated sockets.
 
 ## History and roll messages
 
-History defaults to 30 rows and caps each request at 100. It uses opaque server
+The `chat_request` payload may be empty. Use `count` (legacy alias `limit`)
+for page size, `before_id` and `after_id` for exclusive cursor bounds, and
+`channel` or `user_id` to filter rows. The sender filter operates within
+the authenticated viewer's visible history. Integer inputs also accept
+decimal integer strings from older clients. History defaults to 30 rows
+and caps each request at 100. It uses opaque server
 cursors and filters whisper visibility before serialization. There is no
 unbounded `all` request. Each response identifies its session and carries
 the returned count, requested page size, next cursor, and persisted rows.

@@ -34,6 +34,7 @@ import { useOptionalProtocol } from '@lib/api';
 
 describe('useChatWebSocket', () => {
   beforeEach(() => {
+    vi.mocked(useOptionalProtocol).mockReturnValue(null);
     useChatStore.setState({ activeSessionId: null, messages: [], messagesBySession: {} });
     vi.clearAllMocks();
   });
@@ -53,6 +54,21 @@ describe('useChatWebSocket', () => {
       const { result } = renderHook(() => useChatWebSocket('ws://test', 'Alice'));
       act(() => { result.current.sendMessage('x'.repeat(501)); });
       expect(useChatStore.getState().messages).toHaveLength(0);
+    });
+
+    it('sends exactly 500 Unicode code points and keeps the excess out of the send queue', () => {
+      const protocol = makeProtocol(true);
+      vi.mocked(useOptionalProtocol).mockReturnValue({ protocol } as unknown as ReturnType<typeof useOptionalProtocol>);
+      const { result } = renderHook(() => useChatWebSocket('ws://test', 'Alice'));
+      protocol.sendMessage.mockClear();
+      const text = '🌍'.repeat(500);
+      act(() => {
+        expect(result.current.sendMessage(text + 'x')).toBeNull();
+        result.current.sendMessage(text);
+      });
+      expect(protocol.sendMessage).toHaveBeenCalledTimes(1);
+      expect(protocol.sendMessage.mock.calls[0][0].data.text).toBe(text);
+      expect(useChatStore.getState().messages).toHaveLength(1);
     });
 
     it('marks a message failed when no authenticated protocol is available', () => {

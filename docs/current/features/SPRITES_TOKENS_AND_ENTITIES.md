@@ -191,7 +191,11 @@ rotate samples after checking control. Only committed operations write sprite
 state. The canvas drops pending samples on a table switch and cancels the
 matching sprite and operation when a gesture commits. The transport coalesces
 samples by table, sprite, and operation, drops expired sprite previews before
-sending, and discards queued previews when the socket is lost.
+sending, and discards queued previews when the socket is lost. WASM preview
+events carry the ID of the rendered table. The browser drops samples while
+the renderer and selected table disagree. Reloading the canonical sprite
+snapshot cancels active preview timers while retaining the sequence and
+commit information used to reject late samples.
 
 ## Persistence
 

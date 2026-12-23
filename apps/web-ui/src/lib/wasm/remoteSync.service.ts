@@ -49,13 +49,18 @@ export class RemoteSyncService {
         }
       });
     }
-    on('table-sprites-loaded', () => this.clear());
+    // Hydration replaces preview geometry with canonical sprites. Keep the
+    // ordering information because a delayed sample can still arrive afterward.
+    on('table-sprites-loaded', () => this.clearLeases());
   }
 
   dispose(): void {
     this.eventCleanups.forEach(fn => fn());
     this.eventCleanups = [];
-    this.clear();
+    this.clearLeases();
+    this.sequences.clear();
+    this.grace.clear();
+    this.completedPreviews.clear();
   }
 
   private preview(operation: Operation, data: Record<string, unknown>): void {
@@ -102,10 +107,8 @@ export class RemoteSyncService {
     this.leases.delete(key);
   }
 
-  private clear(): void {
-    for (const key of this.leases.keys()) this.cancel(key);
-    this.sequences.clear();
-    this.grace.clear();
-    this.completedPreviews.clear();
+  private clearLeases(): void {
+    for (const timer of this.leases.values()) clearTimeout(timer);
+    this.leases.clear();
   }
 }

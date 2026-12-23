@@ -144,4 +144,20 @@ describe('RemoteSyncService', () => {
     expect(mockSpriteSync.updateSpritePosition).toHaveBeenCalledTimes(2);
     svc.dispose();
   });
+
+  it('keeps sequence and commit fences when canonical table hydration replaces previews', () => {
+    vi.useFakeTimers();
+    const svc = makeService(); svc.init();
+    const base = { id: 's1', x: 100, y: 200, source_client_id: 'peer', ttl_ms: 1500 };
+    dispatch('sprite-moved', { sprite_id: 's1', preview_id: 'done', source_client_id: 'peer' });
+    dispatch('sprite-drag-preview-remote', { ...base, preview_id: 'current', sequence: 3 });
+    dispatch('table-sprites-loaded', { count: 1 });
+    dispatch('sprite-drag-preview-remote', { ...base, preview_id: 'done', sequence: 4 });
+    dispatch('sprite-drag-preview-remote', { ...base, preview_id: 'current', sequence: 2 });
+    vi.advanceTimersByTime(1500);
+    expect(mockSpriteSync.updateSpritePosition).toHaveBeenCalledTimes(1);
+    dispatch('sprite-drag-preview-remote', { ...base, preview_id: 'current', sequence: 4, x: 150 });
+    expect(mockSpriteSync.updateSpritePosition).toHaveBeenLastCalledWith('s1', { x: 150, y: 200 });
+    svc.dispose();
+  });
 });

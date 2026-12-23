@@ -87,7 +87,7 @@ export const GameCanvas: React.FC = () => {
   const obstaclesOpacity = useGameStore(s => s.layerOpacity.obstacles ?? 1);
 
   // Stream live drag/resize/rotate previews to other clients via WebSocket
-  const sendWsMessage = useCallback((msg: unknown) => { protocol?.sendMessage(msg as import('@lib/websocket').Message); }, [protocol]);
+  const sendWsMessage = useCallback((msg: import('@lib/websocket').Message) => { protocol?.sendMessage(msg); }, [protocol]);
   useSpriteDragSync(sendWsMessage);
 
   // Track drag positions so vision rings follow the token during drag

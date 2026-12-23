@@ -1,97 +1,71 @@
-/**
- * useSpriteDragSync
- * Listens for local Rust-fired drag/resize/rotate preview events and
- * throttles them to the WebSocket at ~50 ms intervals.
- */
-
-import { createMessage, MessageType } from '@lib/websocket';
 import { useGameStore } from '@/store';
+import { onWasmEvent, type WasmEventMap } from '@lib/wasm/wasmEvents';
+import { createMessage, MessageType, type Message } from '@lib/websocket/message';
 import { useEffect, useRef } from 'react';
 
 const THROTTLE_MS = 50;
+const PREVIEW_LIFETIME_MS = 1500;
 
-export function useSpriteDragSync(sendMessage: (msg: unknown) => void) {
-  const pendingMove   = useRef<{ spriteId: string; x: number; y: number } | null>(null);
-  const pendingResize = useRef<{ spriteId: string; width: number; height: number } | null>(null);
-  const pendingRotate = useRef<{ spriteId: string; rotation: number } | null>(null);
-  const scopes = useRef<Partial<Record<'move' | 'resize' | 'rotate', { tableId: string; expires_at: number; sequence: number }>>>({});
+type Operation = WasmEventMap['wasm-sprite-operation']['operation'];
+type PreviewMessage = typeof MessageType.SPRITE_DRAG_PREVIEW
+  | typeof MessageType.SPRITE_RESIZE_PREVIEW | typeof MessageType.SPRITE_ROTATE_PREVIEW;
+
+interface PendingPreview {
+  tableId: string;
+  spriteId: string;
+  message: Message;
+  expiresAt: number;
+  timer: ReturnType<typeof setTimeout>;
+}
+
+export function useSpriteDragSync(sendMessage: (message: Message) => void) {
   const sequence = useRef(0);
-  const timers = useRef<{
-    move:   ReturnType<typeof setTimeout> | null;
-    resize: ReturnType<typeof setTimeout> | null;
-    rotate: ReturnType<typeof setTimeout> | null;
-  }>({ move: null, resize: null, rotate: null });
 
   useEffect(() => {
-    function flush(type: 'move' | 'resize' | 'rotate') {
-      const tableId = useGameStore.getState().activeTableId;
-      const scope = scopes.current[type];
-      delete scopes.current[type];
-      if (!tableId || scope?.tableId !== tableId || scope.expires_at <= Date.now()) {
-        pendingMove.current = null;
-        pendingResize.current = null;
-        pendingRotate.current = null;
-        timers.current[type] = null;
-        return;
-      }
-      if (type === 'move' && pendingMove.current) {
-        const { spriteId, x, y } = pendingMove.current;
-        sendMessage(createMessage(MessageType.SPRITE_DRAG_PREVIEW, { id: spriteId, x, y, table_id: tableId, expires_at: scope.expires_at, sequence: scope.sequence }));
-        pendingMove.current = null;
-      }
-      if (type === 'resize' && pendingResize.current) {
-        const { spriteId, width, height } = pendingResize.current;
-        sendMessage(createMessage(MessageType.SPRITE_RESIZE_PREVIEW, { id: spriteId, width, height, table_id: tableId, expires_at: scope.expires_at, sequence: scope.sequence }));
-        pendingResize.current = null;
-      }
-      if (type === 'rotate' && pendingRotate.current) {
-        const { spriteId, rotation } = pendingRotate.current;
-        sendMessage(createMessage(MessageType.SPRITE_ROTATE_PREVIEW, { id: spriteId, rotation, table_id: tableId, expires_at: scope.expires_at, sequence: scope.sequence }));
-        pendingRotate.current = null;
-      }
-      timers.current[type] = null;
-    }
-
-    function throttle(type: 'move' | 'resize' | 'rotate') {
-      const tableId = useGameStore.getState().activeTableId;
-      if (!tableId) return;
-      scopes.current[type] = { tableId, expires_at: Date.now() + 1500, sequence: ++sequence.current };
-      if (!timers.current[type]) {
-        timers.current[type] = setTimeout(() => flush(type), THROTTLE_MS);
-      }
-    }
-
-    const onDrag   = (e: Event) => { pendingMove.current   = (e as CustomEvent).detail; throttle('move'); };
-    const onResize = (e: Event) => { pendingResize.current = (e as CustomEvent).detail; throttle('resize'); };
-    const onRotate = (e: Event) => { pendingRotate.current = (e as CustomEvent).detail; throttle('rotate'); };
-    const onCommit = (event: Event) => {
-      const { operation } = (event as CustomEvent).detail;
-      const type = operation === 'resize' ? 'resize' : operation === 'rotate' ? 'rotate' : 'move';
-      const timer = timers.current[type];
-      if (timer) clearTimeout(timer);
-      timers.current[type] = null;
-      delete scopes.current[type];
-      if (type === 'move') pendingMove.current = null;
-      if (type === 'resize') pendingResize.current = null;
-      if (type === 'rotate') pendingRotate.current = null;
+    const pending = new Map<Operation, PendingPreview>();
+    const clearPending = () => {
+      for (const sample of pending.values()) clearTimeout(sample.timer);
+      pending.clear();
     };
 
-    window.addEventListener('sprite-drag-preview',   onDrag);
-    window.addEventListener('sprite-resize-preview', onResize);
-    window.addEventListener('sprite-rotate-preview', onRotate);
-    window.addEventListener('wasm-sprite-operation', onCommit);
+    function enqueue(operation: Operation, type: PreviewMessage, spriteId: string, fields: Record<string, number>) {
+      const tableId = useGameStore.getState().activeTableId;
+      if (!tableId || !spriteId || !Object.values(fields).every(Number.isFinite)) return;
+      const expiresAt = Date.now() + PREVIEW_LIFETIME_MS;
+      const message = createMessage(type, {
+        ...fields, id: spriteId, table_id: tableId, expires_at: expiresAt, sequence: ++sequence.current,
+      });
+      const timer = pending.get(operation)?.timer ?? setTimeout(() => {
+        const sample = pending.get(operation);
+        pending.delete(operation);
+        if (sample && sample.expiresAt > Date.now() && sample.tableId === useGameStore.getState().activeTableId) {
+          sendMessage(sample.message);
+        }
+      }, THROTTLE_MS);
+      pending.set(operation, { spriteId, tableId, message, expiresAt, timer });
+    }
+
+    const cleanups = [
+      useGameStore.subscribe((state, previous) => {
+        if (state.activeTableId !== previous.activeTableId) clearPending();
+      }),
+      onWasmEvent('sprite-drag-preview', ({ spriteId, x, y }) =>
+        enqueue('move', MessageType.SPRITE_DRAG_PREVIEW, spriteId, { x, y })),
+      onWasmEvent('sprite-resize-preview', ({ spriteId, width, height }) =>
+        enqueue('resize', MessageType.SPRITE_RESIZE_PREVIEW, spriteId, { width, height })),
+      onWasmEvent('sprite-rotate-preview', ({ spriteId, rotation }) =>
+        enqueue('rotate', MessageType.SPRITE_ROTATE_PREVIEW, spriteId, { rotation })),
+      onWasmEvent('wasm-sprite-operation', ({ operation, spriteId }) => {
+        const sample = pending.get(operation);
+        if (sample?.spriteId !== spriteId || sample.tableId !== useGameStore.getState().activeTableId) return;
+        clearTimeout(sample.timer);
+        pending.delete(operation);
+      }),
+    ];
 
     return () => {
-      window.removeEventListener('sprite-drag-preview',   onDrag);
-      window.removeEventListener('sprite-resize-preview', onResize);
-      window.removeEventListener('sprite-rotate-preview', onRotate);
-      window.removeEventListener('wasm-sprite-operation', onCommit);
-      Object.values(timers.current).forEach(t => t && clearTimeout(t));
-      timers.current = { move: null, resize: null, rotate: null };
-      scopes.current = {};
-      pendingMove.current = null;
-      pendingResize.current = null;
-      pendingRotate.current = null;
+      cleanups.forEach(cleanup => cleanup());
+      clearPending();
     };
   }, [sendMessage]);
 }

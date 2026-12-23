@@ -1,18 +1,46 @@
 import { renderHook } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
+import { MessageType } from '@lib/websocket/message';
 import { useSpriteDragSync } from '../useSpriteDragSync';
 
-const store = vi.hoisted(() => ({ activeTableId: 't1' as string | null }));
-vi.mock('@/store', () => ({ useGameStore: { getState: () => store } }));
-afterEach(() => { vi.useRealTimers(); store.activeTableId = 't1'; });
+const { store, listeners } = vi.hoisted(() => {
+  const store = { activeTableId: 't1' as string | null };
+  return { store, listeners: new Set<(state: typeof store, previous: typeof store) => void>() };
+});
+vi.mock('@/store', () => ({ useGameStore: {
+  getState: () => store,
+  subscribe: (listener: (state: typeof store, previous: typeof store) => void) => {
+    listeners.add(listener);
+    return () => listeners.delete(listener);
+  },
+} }));
+afterEach(() => { vi.useRealTimers(); store.activeTableId = 't1'; listeners.clear(); });
 
 function event(type: string, detail: unknown) { window.dispatchEvent(new CustomEvent(type, { detail })); }
+
+function switchTable(tableId: string) {
+  const previous = { ...store };
+  store.activeTableId = tableId;
+  for (const listener of listeners) listener(store, previous);
+}
 
 it('never stamps an older sample with a newly active table', () => {
   vi.useFakeTimers();
   const send = vi.fn(); const hook = renderHook(() => useSpriteDragSync(send));
   event('sprite-drag-preview', { spriteId: 'one', x: 10, y: 20 });
-  store.activeTableId = 't2';
+  switchTable('t2');
+  vi.advanceTimersByTime(50);
+  expect(send).not.toHaveBeenCalled();
+  hook.unmount();
+});
+
+it('does not revive a sample if the user switches away and back before the flush', () => {
+  vi.useFakeTimers();
+  const send = vi.fn();
+  const hook = renderHook(() => useSpriteDragSync(send));
+  event('sprite-drag-preview', { spriteId: 'one', x: 10, y: 20 });
+  switchTable('t2');
+  switchTable('t1');
   vi.advanceTimersByTime(50);
   expect(send).not.toHaveBeenCalled();
   hook.unmount();
@@ -33,4 +61,34 @@ it('coalesces samples, carries sequence/expiry and cancels the final tail on com
   hook.unmount();
   vi.advanceTimersByTime(50);
   expect(send).toHaveBeenCalledTimes(1);
+});
+
+it('keeps a resize on the new table when an older drag sample is dropped', () => {
+  vi.useFakeTimers();
+  const send = vi.fn();
+  const hook = renderHook(() => useSpriteDragSync(send));
+  event('sprite-drag-preview', { spriteId: 'one', x: 10, y: 20 });
+  switchTable('t2');
+  event('sprite-resize-preview', { spriteId: 'two', width: 60, height: 70 });
+  vi.advanceTimersByTime(50);
+  expect(send).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+    type: MessageType.SPRITE_RESIZE_PREVIEW,
+    data: expect.objectContaining({ id: 'two', table_id: 't2', width: 60, height: 70 }),
+  }));
+  hook.unmount();
+});
+
+it('only cancels a queued sample for the committed sprite and operation', () => {
+  vi.useFakeTimers();
+  const send = vi.fn();
+  const hook = renderHook(() => useSpriteDragSync(send));
+  event('sprite-drag-preview', { spriteId: 'two', x: 10, y: 20 });
+  event('sprite-rotate-preview', { spriteId: 'one', rotation: 30 });
+  event('wasm-sprite-operation', { spriteId: 'one', operation: 'move' });
+  event('wasm-sprite-operation', { spriteId: 'one', operation: 'rotate' });
+  vi.advanceTimersByTime(50);
+  expect(send).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+    type: MessageType.SPRITE_DRAG_PREVIEW, data: expect.objectContaining({ id: 'two' }),
+  }));
+  hook.unmount();
 });

@@ -107,7 +107,7 @@ class WasmBridgeService {
   /** Route shared-selection moves through the same confirmation owner as WASM gestures. */
   commitSelectionMove(protocol: WebClientProtocol, tableId: string, spriteId: string, x: number, y: number): void {
     if (!this.isInitialized || this.protocol !== protocol || useGameStore.getState().activeTableId !== tableId) return;
-    this.onWasmOperation({ operation: 'move', spriteId, data: { x, y } });
+    this.onWasmOperation({ tableId, operation: 'move', spriteId, data: { x, y } });
   }
 
   /**
@@ -217,29 +217,31 @@ class WasmBridgeService {
     this.resyncWatermarks.clear();
   }
 
-  private onLightMoved = ({ lightId, x, y }: WasmEventMap['wasm-light-moved']) => {
+  private onLightMoved = ({ tableId, lightId, x, y }: WasmEventMap['wasm-light-moved']) => {
     if (!this.protocol || !lightId) return;
-    this.onWasmOperation({ operation: 'move', spriteId: lightId, data: { x, y } });
+    this.onWasmOperation({ tableId, operation: 'move', spriteId: lightId, data: { x, y } });
   };
 
-  private onWallMoved = ({ wallId, x1, y1, x2, y2 }: WasmEventMap['wasm-wall-moved']) => {
-    if (!this.protocol || !wallId) return;
+  private onWallMoved = ({ tableId, wallId, x1, y1, x2, y2 }: WasmEventMap['wasm-wall-moved']) => {
+    const protocol = this.protocol;
+    if (!protocol || !wallId || !tableId || tableId !== useGameStore.getState().activeTableId) return;
     const updates = { x1, y1, x2, y2 };
 
     // Rust emits this synchronously while handle_mouse_up still owns a
     // mutable RenderEngine borrow. The store action forwards to update_wall,
     // so defer it until wasm-bindgen has released the original borrow.
     queueMicrotask(() => {
-      useGameStore.getState().updateWall(wallId, updates);
-      this.protocol?.updateWall(wallId, updates);
+      const state = useGameStore.getState();
+      if (this.protocol !== protocol || state.activeTableId !== tableId) return;
+      state.updateWall(wallId, updates);
+      protocol.updateWall(wallId, updates);
     });
   };
 
-  private onWasmOperation = ({ operation, spriteId, data }: WasmEventMap['wasm-sprite-operation']) => {
+  private onWasmOperation = ({ tableId, operation, spriteId, data }: WasmEventMap['wasm-sprite-operation']) => {
     if (!this.protocol || !spriteId || !operation) return;
     if (!['move', 'resize', 'rotate'].includes(operation)) return;
-    const tableId = useGameStore.getState().activeTableId;
-    if (!tableId) return;
+    if (!tableId || tableId !== useGameStore.getState().activeTableId) return;
     // Permission check: only DM/co-DM can move ownerless sprites;
     // players may only move sprites that list them in controlled_by.
     const { canControlSprite, sessionRole } = useGameStore.getState();

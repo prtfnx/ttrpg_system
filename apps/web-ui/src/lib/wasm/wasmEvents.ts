@@ -75,12 +75,13 @@ export type WasmEventMap = {
   'sprite-resize-preview': { tableId: string; spriteId: string; width: number; height: number };
   'sprite-rotate-preview': { tableId: string; spriteId: string; rotation: number };
   'wasm-sprite-operation': {
+    tableId: string;
     spriteId: string;
     operation: 'move' | 'resize' | 'rotate';
     data: Record<string, number>;
   };
-  'wasm-light-moved': { lightId: string; x: number; y: number };
-  'wasm-wall-moved': { wallId: string; x1: number; y1: number; x2: number; y2: number };
+  'wasm-light-moved': { tableId: string; lightId: string; x: number; y: number };
+  'wasm-wall-moved': { tableId: string; wallId: string; x1: number; y1: number; x2: number; y2: number };
   'wasm-tool-mode-changed': Record<string, unknown>;
   'wasm-cursor-hint': Record<string, unknown>;
   'wallDrawn': { tableId: string; x1: number; y1: number; x2: number; y2: number };

@@ -60,7 +60,7 @@ function mockStore(overrides: Record<string, unknown> = {}) {
 
 function dispatchWasmOp(operation: string, spriteId: string, data: Record<string, number>) {
   window.dispatchEvent(new CustomEvent('wasm-sprite-operation', {
-    detail: { operation, spriteId, data },
+    detail: { tableId: 'tbl-1', operation, spriteId, data },
   }));
 }
 
@@ -344,6 +344,19 @@ describe('WasmBridgeService', () => {
   });
 
   describe('wasm-sprite-operation event', () => {
+    it('ignores stale sprite and light releases when the new table reuses the same ID', () => {
+      const protocol = { sendMessage: vi.fn() };
+      wasmBridgeService.setProtocol(protocol as never);
+      mockStore({ activeTableId: 'tbl-2' });
+      dispatchWasmOp('move', 's1', { x: 1, y: 2 });
+      dispatchWasmOp('resize', 's1', { width: 30, height: 40 });
+      dispatchWasmOp('rotate', 's1', { rotation: 45 });
+      window.dispatchEvent(new CustomEvent('wasm-light-moved', {
+        detail: { tableId: 'tbl-1', lightId: 's1', x: 1, y: 2 },
+      }));
+      expect(protocol.sendMessage).not.toHaveBeenCalled();
+    });
+
     it('sends move commit via protocol', () => {
       const protocol = { sendMessage: vi.fn() };
       wasmBridgeService.setProtocol(protocol as never);
@@ -462,7 +475,7 @@ describe('WasmBridgeService', () => {
       mockStore({ updateSprite });
 
       window.dispatchEvent(new CustomEvent('wasm-light-moved', {
-        detail: { lightId: 'light-1', x: 100, y: 200 },
+        detail: { tableId: 'tbl-1', lightId: 'light-1', x: 100, y: 200 },
       }));
 
       await Promise.resolve();
@@ -474,6 +487,20 @@ describe('WasmBridgeService', () => {
   });
 
   describe('wasm-wall-moved event', () => {
+    it('drops a deferred wall update when the active table changes before the microtask', async () => {
+      const protocol = { updateWall: vi.fn() };
+      const updateWall = vi.fn();
+      wasmBridgeService.setProtocol(protocol as never);
+      mockStore({ updateWall });
+      window.dispatchEvent(new CustomEvent('wasm-wall-moved', {
+        detail: { tableId: 'tbl-1', wallId: 'w1', x1: 0, y1: 0, x2: 10, y2: 10 },
+      }));
+      mockStore({ activeTableId: 'tbl-2', updateWall });
+      await Promise.resolve();
+      expect(updateWall).not.toHaveBeenCalled();
+      expect(protocol.updateWall).not.toHaveBeenCalled();
+    });
+
     it('defers protocol and store wall updates until the WASM callback returns', async () => {
       const updateWall = vi.fn();
       const protoUpdateWall = vi.fn();
@@ -482,7 +509,7 @@ describe('WasmBridgeService', () => {
       mockStore({ updateWall });
 
       window.dispatchEvent(new CustomEvent('wasm-wall-moved', {
-        detail: { wallId: 'w1', x1: 0, y1: 0, x2: 50, y2: 50 },
+        detail: { tableId: 'tbl-1', wallId: 'w1', x1: 0, y1: 0, x2: 50, y2: 50 },
       }));
 
       expect(updateWall).not.toHaveBeenCalled();

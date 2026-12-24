@@ -681,6 +681,9 @@ export class WasmRuntime implements WasmRuntimePort {
           status.hydratedTableId
           && status.frameTableId !== status.hydratedTableId
           && this.syncCoordinator.isTableVisuallyReady(status.hydratedTableId)
+          // Input callbacks run inside a mutable Rust borrow. Verify the engine
+          // here, after render returns, so they can use the framed ID safely.
+          && this.renderEngine?.get_active_table_id() === status.hydratedTableId
         ) {
           this.store.setSnapshot({ frameTableId: status.hydratedTableId });
         }
@@ -775,14 +778,9 @@ export class WasmRuntime implements WasmRuntimePort {
     if (this.isRuntimeEventType(event.type)) {
       const browserEventName = RUNTIME_EVENT_BROWSER_NAMES[event.type];
       const detail = this.isRecord(event.data) ? event.data : {};
-      if (event.type === 'spriteDragPreview' || event.type === 'spriteResizePreview' || event.type === 'spriteRotatePreview') {
-        const { frameTableId, hydratedTableId } = this.status;
-        if (frameTableId && frameTableId === hydratedTableId && frameTableId === this.renderEngine?.get_active_table_id()) {
-          this.emitRuntimeBrowserEvent(browserEventName, { ...detail, tableId: frameTableId });
-        }
-        return;
-      }
-      if (event.type === 'wallDrawn') {
+      if (event.type === 'wallDrawn' || event.type === 'wallMoved' || event.type === 'lightMoved'
+        || event.type === 'spriteOperationCompleted' || event.type === 'spriteDragPreview'
+        || event.type === 'spriteResizePreview' || event.type === 'spriteRotatePreview') {
         const { frameTableId, hydratedTableId } = this.status;
         if (frameTableId && frameTableId === hydratedTableId) {
           this.emitRuntimeBrowserEvent(browserEventName, { ...detail, tableId: frameTableId });

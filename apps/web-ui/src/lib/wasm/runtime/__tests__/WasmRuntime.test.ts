@@ -564,6 +564,9 @@ describe('WasmRuntime', () => {
     expect(mocks.isTableVisuallyReady).toHaveBeenCalledWith('table-1');
 
     mocks.isTableVisuallyReady.mockReturnValue(true);
+    mocks.renderEngine.get_active_table_id.mockReturnValueOnce('other-table');
+    renderFrame(12);
+    expect(runtime.status.frameTableId).toBeNull();
     renderFrame(16);
     expect(runtime.status.frameTableId).toBe('table-1');
   });
@@ -625,9 +628,11 @@ describe('WasmRuntime', () => {
     callback({ type: 'spriteDragPreview', data: { spriteId: 'unhydrated', x: 0, y: 0 } });
     runtime.store.setSnapshot({ hydratedTableId: 'table-2', frameTableId: 'table-1' });
     callback({ type: 'spriteDragPreview', data: { spriteId: 'unframed', x: 0, y: 0 } });
-    runtime.store.setSnapshot({ hydratedTableId: 'table-2', frameTableId: 'table-2' });
-    callback({ type: 'spriteDragPreview', data: { spriteId: 'wrong-engine-table', x: 0, y: 0 } });
+    callback({ type: 'spriteOperationCompleted', data: { spriteId: 'stale', operation: 'move', data: {} } });
+    callback({ type: 'lightMoved', data: { lightId: 'stale', x: 1, y: 2 } });
+    callback({ type: 'wallMoved', data: { wallId: 'stale' } });
     runtime.store.setSnapshot({ hydratedTableId: 'table-1', frameTableId: 'table-1' });
+    mocks.renderEngine.get_active_table_id.mockClear();
     callback({ type: 'spriteDragPreview', data: { spriteId: 's1', x: 10, y: 20 } });
     callback({ type: 'spriteResizePreview', data: { spriteId: 's1', width: 30, height: 40 } });
     callback({ type: 'spriteRotatePreview', data: { spriteId: 's1', rotation: 45 } });
@@ -650,8 +655,8 @@ describe('WasmRuntime', () => {
       ['sprite-drag-preview', { tableId: 'table-1', spriteId: 's1', x: 10, y: 20 }],
       ['sprite-resize-preview', { tableId: 'table-1', spriteId: 's1', width: 30, height: 40 }],
       ['sprite-rotate-preview', { tableId: 'table-1', spriteId: 's1', rotation: 45 }],
-      ['wasm-light-moved', { lightId: 'l1', x: 50, y: 60 }],
-      ['wasm-wall-moved', { wallId: 'w1', x1: 1, y1: 2, x2: 3, y2: 4 }],
+      ['wasm-light-moved', { tableId: 'table-1', lightId: 'l1', x: 50, y: 60 }],
+      ['wasm-wall-moved', { tableId: 'table-1', wallId: 'w1', x1: 1, y1: 2, x2: 3, y2: 4 }],
       ['wasm-tool-mode-changed', { mode: 'move' }],
       ['wasm-cursor-hint', { cursor: 'pointer' }],
       ['wallDrawn', { tableId: 'table-1', x1: 5, y1: 6, x2: 7, y2: 8 }],
@@ -659,10 +664,11 @@ describe('WasmRuntime', () => {
       ['tokenDoubleClick', { spriteId: 's1' }],
       ['measurementComplete', { distance: 10, gameUnits: 5, gridUnits: 5 }],
       ['textSpriteClick', { x: 15, y: 20 }],
-      ['wasm-sprite-operation', { spriteId: 's1', operation: 'move', data: { x: 1, y: 2 } }],
+      ['wasm-sprite-operation', { tableId: 'table-1', spriteId: 's1', operation: 'move', data: { x: 1, y: 2 } }],
       ['request-asset-download', { asset_id: 'asset-1' }],
     ]);
 
+    expect(mocks.renderEngine.get_active_table_id).not.toHaveBeenCalled();
     subscriptions.forEach(([type, listener]) => window.removeEventListener(type, listener));
   });
 

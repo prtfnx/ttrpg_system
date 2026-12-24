@@ -95,6 +95,20 @@ it('keeps a resize on the new table when an older drag sample is dropped', () =>
   hook.unmount();
 });
 
+it('keeps a new drag when a release arrives from a prior table with the same sprite ID', () => {
+  vi.useFakeTimers();
+  const send = vi.fn();
+  const hook = renderHook(() => useSpriteDragSync(send));
+  switchTable('t2');
+  event('sprite-drag-preview', { spriteId: 'one', x: 10, y: 20 });
+  event('wasm-sprite-operation', { tableId: 't1', spriteId: 'one', operation: 'move' });
+  vi.advanceTimersByTime(50);
+  expect(send).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+    data: expect.objectContaining({ table_id: 't2', id: 'one' }),
+  }));
+  hook.unmount();
+});
+
 it('only cancels a queued sample for the committed sprite and operation', () => {
   vi.useFakeTimers();
   const send = vi.fn();

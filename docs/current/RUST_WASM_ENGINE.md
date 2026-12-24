@@ -70,6 +70,16 @@ is not sufficient evidence of correctness.
 The engine is created by `init_game_renderer(canvas)`. TypeScript creates it
 inside `WasmRuntime.attachCanvas`.
 
+When switching tables, Rust cancels in-progress gestures and clears selected
+targets before loading the new scene. The selected toolbar tool and fog mode
+survive. Reloading the same table keeps its current input state.
+
+The runtime verifies the engine's active table after rendering, before marking
+a hydrated table ready. Input callbacks run while Rust holds a mutable borrow
+of the engine, so they use the verified frame ID. Sprite, light and wall edits
+carry that ID to the browser bridge, which drops edits for a different active
+table and rechecks queued wall moves before applying them.
+
 Paint is an object-only renderer: committed objects are versioned by table and
 revision, meshes are rebuilt only on snapshot/object change, and local/remote
 drafts use a separate transient mesh collection. Rust provides hit tests and

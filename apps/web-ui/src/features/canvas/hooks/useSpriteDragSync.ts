@@ -55,9 +55,9 @@ export function useSpriteDragSync(sendMessage: (message: Message) => void) {
         enqueue('resize', MessageType.SPRITE_RESIZE_PREVIEW, tableId, spriteId, { width, height })),
       onWasmEvent('sprite-rotate-preview', ({ tableId, spriteId, rotation }) =>
         enqueue('rotate', MessageType.SPRITE_ROTATE_PREVIEW, tableId, spriteId, { rotation })),
-      onWasmEvent('wasm-sprite-operation', ({ operation, spriteId }) => {
+      onWasmEvent('wasm-sprite-operation', ({ tableId, operation, spriteId }) => {
         const sample = pending.get(operation);
-        if (sample?.spriteId !== spriteId || sample.tableId !== useGameStore.getState().activeTableId) return;
+        if (sample?.spriteId !== spriteId || sample.tableId !== tableId) return;
         clearTimeout(sample.timer);
         pending.delete(operation);
       }),

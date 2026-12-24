@@ -155,6 +155,17 @@ impl InputHandler {
         Self::default()
     }
 
+    /// Preserve tool preferences, but never carry a gesture or selection into another table.
+    pub fn reset_for_table_switch(&mut self) {
+        *self = Self {
+            tool_mode: self.tool_mode,
+            alt_pressed: self.alt_pressed,
+            fog_mode: self.fog_mode,
+            last_mouse_screen: self.last_mouse_screen,
+            ..Self::default()
+        };
+    }
+
     // ===== SPRITE SELECTION METHODS =====
 
     pub fn get_selected_sprites(&self) -> &Vec<String> {
@@ -699,6 +710,41 @@ mod tests {
         h.add_to_selection("b".into());
         h.remove_from_selection("a");
         assert_eq!(h.selected_sprite_id.as_deref(), Some("b"));
+    }
+
+    #[test]
+    fn table_switch_cancels_gestures_and_forgets_old_targets() {
+        for mode in [
+            InputMode::SpriteMove,
+            InputMode::SpriteResize(ResizeHandle::LeftCenter),
+            InputMode::SpriteRotate,
+            InputMode::WallEndpointDrag,
+            InputMode::LightDrag,
+        ] {
+            let mut input = InputHandler {
+                input_mode: mode,
+                tool_mode: ToolMode::Move,
+                alt_pressed: true,
+                fog_mode: FogDrawMode::Reveal,
+                selected_light_id: Some("old-light".into()),
+                dragged_wall_id: Some("old-wall".into()),
+                last_click_sprite: Some("old-token".into()),
+                polygon_vertices: vec![Vec2::new(1.0, 2.0)],
+                ..Default::default()
+            };
+            input.set_single_selection("old-token".into());
+            input.reset_for_table_switch();
+            assert_eq!(input.input_mode, InputMode::None);
+            assert!(input.selected_sprite_id.is_none());
+            assert!(input.selected_sprite_ids.is_empty());
+            assert!(input.dragged_wall_id.is_none());
+            assert!(input.selected_light_id.is_none());
+            assert!(input.last_click_sprite.is_none());
+            assert!(input.polygon_vertices.is_empty());
+            assert_eq!(input.tool_mode, ToolMode::Move);
+            assert!(input.alt_pressed);
+            assert_eq!(input.fog_mode, FogDrawMode::Reveal);
+        }
     }
 
     #[test]

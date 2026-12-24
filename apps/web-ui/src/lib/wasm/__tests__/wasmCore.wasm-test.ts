@@ -61,6 +61,39 @@ function hydrateEmptyTable(engine: RenderEngine, tableId: string): void {
 }
 
 describe('WASM module (real browser)', () => {
+  it('cancels an in-progress drag when the next table has a sprite with the same ID', () => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 200;
+    canvas.height = 200;
+    const engine = new RenderEngine(canvas);
+    const load = (tableId: string) => {
+      const snapshot = normalizeTableSnapshot({ table_data: {
+        table_id: tableId, table_name: 'Drag scope', width: 200, height: 200, scale: 1,
+        layers: { tokens: { token: { sprite_id: 'token', position: [20, 20], width: 30, height: 30 } } },
+      } });
+      engine.handle_table_data(snapshot.renderer);
+    };
+    const events: string[] = [];
+    try {
+      engine.set_runtime_event_handler((event: { type: string }) => events.push(event.type));
+      engine.set_gm_mode(true);
+      load('550e8400-e29b-41d4-a716-446655440011');
+      engine.set_input_mode_select();
+      expect(engine.handle_mouse_down_full(30, 30, false, true)).toBe('token');
+      engine.handle_mouse_move(45, 45);
+      expect(events).toContain('spriteDragPreview');
+      load('550e8400-e29b-41d4-a716-446655440012');
+      events.length = 0;
+      engine.handle_mouse_move(60, 60);
+      engine.handle_mouse_up(60, 60);
+      expect(engine.get_selected_sprites()).toEqual([]);
+      expect(events).not.toContain('spriteDragPreview');
+      expect(events).not.toContain('spriteOperationCompleted');
+    } finally {
+      engine.free();
+    }
+  });
+
   it('plans with configured units, terrain, blockers and the submitted snapped endpoint', () => {
     const planner = new PlanningManager(64, 5 / 64);
     try {

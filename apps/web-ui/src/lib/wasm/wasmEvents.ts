@@ -86,7 +86,7 @@ export type WasmEventMap = {
   'wasm-cursor-hint': Record<string, unknown>;
   'wallDrawn': { tableId: string; x1: number; y1: number; x2: number; y2: number };
   'polygonCreated': { tableId: string; vertices: Array<{ x: number; y: number }> };
-  'tokenDoubleClick': Record<string, unknown>;
+  'tokenDoubleClick': { tableId: string; spriteId: string };
   'measurementComplete': Record<string, unknown>;
   'textSpriteClick': { tableId: string; x: number; y: number };
 

@@ -663,6 +663,7 @@ describe('WasmRuntime', () => {
     callback({ type: 'lightMoved', data: { lightId: 'stale', x: 1, y: 2 } });
     callback({ type: 'wallMoved', data: { wallId: 'stale' } });
     callback({ type: 'polygonCreated', data: { vertices: [] } });
+    callback({ type: 'tokenDoubleClick', data: { spriteId: 'stale' } });
     callback({ type: 'textSpriteClick', data: { x: 1, y: 1 } });
     runtime.store.setSnapshot({ hydratedTableId: 'table-1', frameTableId: 'table-1' });
     mocks.renderEngine.get_active_table_id.mockClear();
@@ -694,7 +695,7 @@ describe('WasmRuntime', () => {
       ['wasm-cursor-hint', { cursor: 'pointer' }],
       ['wallDrawn', { tableId: 'table-1', x1: 5, y1: 6, x2: 7, y2: 8 }],
       ['polygonCreated', { tableId: 'table-1', vertices: [{ x: 1, y: 2 }] }],
-      ['tokenDoubleClick', { spriteId: 's1' }],
+      ['tokenDoubleClick', { tableId: 'table-1', spriteId: 's1' }],
       ['measurementComplete', { distance: 10, gameUnits: 5, gridUnits: 5 }],
       ['textSpriteClick', { tableId: 'table-1', x: 15, y: 20 }],
       ['wasm-sprite-operation', { tableId: 'table-1', spriteId: 's1', operation: 'move', data: { x: 1, y: 2 } }],

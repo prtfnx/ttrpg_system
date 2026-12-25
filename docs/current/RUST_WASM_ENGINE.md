@@ -80,6 +80,16 @@ of the engine, so they use the verified frame ID. Sprite, light and wall edits
 carry that ID to the browser bridge, which drops edits for a different active
 table and rechecks queued wall moves before applying them.
 
+Shape placement runs in a microtask after Rust releases its mouse-up borrow.
+The runtime removes the temporary rectangle, circle or line from its original
+renderer. It sends a fresh sprite ID only if the protocol, selected table,
+hydrated table and rendered frame still match. A missing preview cancels the
+request. The server acknowledgement owns the saved sprite.
+
+Polygon and text placement events carry the rendered table ID. The editors
+check it against the active table before opening a draft and again when
+saving, so a late click cannot transfer coordinates between tables.
+
 Paint is an object-only renderer: committed objects are versioned by table and
 revision, meshes are rebuilt only on snapshot/object change, and local/remote
 drafts use a separate transient mesh collection. Rust provides hit tests and

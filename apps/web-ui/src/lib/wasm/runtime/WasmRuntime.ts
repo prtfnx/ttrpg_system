@@ -790,6 +790,7 @@ export class WasmRuntime implements WasmRuntimePort {
       const browserEventName = RUNTIME_EVENT_BROWSER_NAMES[event.type];
       const detail = this.isRecord(event.data) ? event.data : {};
       if (event.type === 'wallDrawn' || event.type === 'wallMoved' || event.type === 'lightMoved'
+        || event.type === 'polygonCreated' || event.type === 'textSpriteClick'
         || event.type === 'spriteOperationCompleted' || event.type === 'spriteDragPreview'
         || event.type === 'spriteResizePreview' || event.type === 'spriteRotatePreview') {
         const { frameTableId, hydratedTableId } = this.status;

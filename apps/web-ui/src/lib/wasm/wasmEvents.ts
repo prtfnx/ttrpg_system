@@ -85,10 +85,10 @@ export type WasmEventMap = {
   'wasm-tool-mode-changed': Record<string, unknown>;
   'wasm-cursor-hint': Record<string, unknown>;
   'wallDrawn': { tableId: string; x1: number; y1: number; x2: number; y2: number };
-  'polygonCreated': Record<string, unknown>;
+  'polygonCreated': { tableId: string; vertices: Array<{ x: number; y: number }> };
   'tokenDoubleClick': Record<string, unknown>;
   'measurementComplete': Record<string, unknown>;
-  'textSpriteClick': Record<string, unknown>;
+  'textSpriteClick': { tableId: string; x: number; y: number };
 
   // Protocol → WASM confirmations
   'sprite-action-confirmed': { actionId: string };

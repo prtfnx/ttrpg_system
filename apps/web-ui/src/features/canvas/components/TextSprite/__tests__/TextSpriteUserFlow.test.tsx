@@ -26,9 +26,17 @@ function reply(type: MessageType, data: Record<string, unknown> = {}) {
 }
 
 describe('text sprite user flow', () => {
+  it('ignores a placement from the previous table', () => {
+    render(<TextSpriteTool activeLayer="tokens" activeTool="text" />);
+    act(() => window.dispatchEvent(new CustomEvent('textSpriteClick', {
+      detail: { tableId: 'old-table', x: 10, y: 20 },
+    })));
+    expect(screen.queryByRole('textbox', { name: 'Text' })).toBeNull();
+  });
+
   it('does not save while an IME composition is being confirmed', async () => {
     render(<TextSpriteTool activeLayer="tokens" activeTool="text" />);
-    act(() => window.dispatchEvent(new CustomEvent('textSpriteClick', { detail: { x: 10, y: 20 } })));
+    act(() => window.dispatchEvent(new CustomEvent('textSpriteClick', { detail: { tableId: 'table-1', x: 10, y: 20 } })));
     const input = await screen.findByRole('textbox', { name: 'Text' });
     fireEvent.change(input, { target: { value: '日本語' } });
     fireEvent.keyDown(input, { key: 'Enter', ctrlKey: true, isComposing: true });
@@ -38,7 +46,7 @@ describe('text sprite user flow', () => {
   it('submits world placement and Unicode metadata, and confirms creation only after acknowledgement', async () => {
     const user = userEvent.setup(); const onCreated = vi.fn();
     render(<TextSpriteTool activeLayer="tokens" activeTool="text" onSpriteCreated={onCreated} />);
-    act(() => window.dispatchEvent(new CustomEvent('textSpriteClick', { detail: { x: 100, y: 200 } })));
+    act(() => window.dispatchEvent(new CustomEvent('textSpriteClick', { detail: { tableId: 'table-1', x: 100, y: 200 } })));
     await user.type(await screen.findByRole('textbox', { name: 'Text' }), 'Привіт\nمرحبا');
     await user.click(screen.getByRole('button', { name: 'Save text' }));
     await waitFor(() => expect(h.sendMessage).toHaveBeenCalledOnce());
@@ -73,7 +81,7 @@ describe('text sprite user flow', () => {
   });
   it('discards the local editor on table change without submitting to the next table', async () => {
     render(<TextSpriteTool activeLayer="tokens" activeTool="text" />);
-    act(() => window.dispatchEvent(new CustomEvent('textSpriteClick', { detail: { x: 10, y: 20 } })));
+    act(() => window.dispatchEvent(new CustomEvent('textSpriteClick', { detail: { tableId: 'table-1', x: 10, y: 20 } })));
     expect(await screen.findByRole('textbox', { name: 'Text' })).toBeInTheDocument();
     act(() => useGameStore.setState({ activeTableId: 'table-2' }));
     await waitFor(() => expect(screen.queryByRole('textbox', { name: 'Text' })).not.toBeInTheDocument());

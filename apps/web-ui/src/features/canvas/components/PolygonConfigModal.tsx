@@ -2,6 +2,7 @@ import { useGameStore } from '@/store';
 import { isDM } from '@features/session/types/roles';
 import { useProtocol } from '@lib/api';
 import { useRenderEngine } from '@lib/wasm/runtime';
+import { onWasmEvent } from '@lib/wasm/wasmEvents';
 import { createMessage, MessageType } from '@lib/websocket';
 import React, { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { sendConfirmedSpriteCommand } from '../services/spriteCommands';
@@ -49,11 +50,11 @@ export const PolygonConfigModal: React.FC = () => {
     };
   }, [tableId, actorId, role, protocol, renderEngine, close]);
 
-  // Listen for polygonCreated DOM event from Rust
   useEffect(() => {
-    const handler = (e: Event) => {
+    return onWasmEvent('polygonCreated', detail => {
       if (!tableId || !isDM(role) || draft || pending.current) return;
-      const vertices = (e as CustomEvent<{ vertices?: Point[] }>).detail?.vertices;
+      if (detail?.tableId !== tableId || tableId !== useGameStore.getState().activeTableId) return;
+      const vertices = detail.vertices;
       if (Array.isArray(vertices) && vertices.length > 1000) {
         setError('Polygon exceeds the 1,000-vertex limit. No object was saved. Draw a simpler polygon.');
         return;
@@ -66,9 +67,7 @@ export const PolygonConfigModal: React.FC = () => {
       }
       setDraft({ id: crypto.randomUUID(), tableId, vertices: vertices.map(v => ({ ...v })), layer: DEFAULT_LAYER, label: '' });
       setError(null);
-    };
-    window.addEventListener('polygonCreated', handler);
-    return () => window.removeEventListener('polygonCreated', handler);
+    });
   }, [tableId, role, draft]);
 
   useEffect(() => {
@@ -83,7 +82,8 @@ export const PolygonConfigModal: React.FC = () => {
   }, [draft, close]);
 
   const submit = useCallback(async () => {
-    if (!draft || draft.tableId !== tableId || !isDM(role) || !protocol || pending.current) return;
+    if (!draft || draft.tableId !== tableId || draft.tableId !== useGameStore.getState().activeTableId
+      || !isDM(role) || !protocol || pending.current) return;
 
     const layer = draft.layer;
 

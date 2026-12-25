@@ -16,16 +16,18 @@ const h = vi.hoisted(() => {
     unregisterHandler: vi.fn((type: string, handler: (message: Message) => void) => handlers.get(type)?.delete(handler)),
   } };
 });
-vi.mock('@/store', () => ({ useGameStore: vi.fn() }));
+vi.mock('@/store', () => ({ useGameStore: Object.assign(vi.fn(), { getState: vi.fn() }) }));
 vi.mock('@lib/api', () => ({ useProtocol: () => ({ protocol: h.protocol }) }));
 vi.mock('@lib/wasm/runtime', async importOriginal => ({ ...await importOriginal<object>(), useRenderEngine: () => h.engine }));
 
 function setupStore(tableId: string | null = 'table-1', role: SessionRole = 'owner') {
+  vi.mocked(useGameStore.getState).mockReturnValue({ activeTableId: tableId } as ReturnType<typeof useGameStore.getState>);
   vi.mocked(useGameStore).mockImplementation(((select: (state: unknown) => unknown) =>
     select({ activeTableId: tableId, userId: 1, sessionRole: role })) as typeof useGameStore);
 }
-function dispatchPolygonCreated(vertices = [{ x: 10, y: 20 }, { x: 110, y: 20 }, { x: 60, y: 120 }]) {
-  act(() => window.dispatchEvent(new CustomEvent('polygonCreated', { detail: { vertices } })));
+function dispatchPolygonCreated(vertices = [{ x: 10, y: 20 }, { x: 110, y: 20 }, { x: 60, y: 120 }],
+  tableId = useGameStore.getState().activeTableId) {
+  act(() => window.dispatchEvent(new CustomEvent('polygonCreated', { detail: { tableId, vertices } })));
 }
 function submit() { fireEvent.click(screen.getByRole('button', { name: 'Create Obstacle' })); }
 function sent(): Message { return h.protocol.sendMessage.mock.calls.at(-1)![0] as Message; }
@@ -42,6 +44,7 @@ describe('authoritative polygon creation', () => {
 
   it('renders nothing before an eligible polygon event', () => {
     const { container } = render(<PolygonConfigModal />);
+    dispatchPolygonCreated(undefined, 'old-table');
     expect(container).toBeEmptyDOMElement();
   });
   it('shows the captured draft and closes on Cancel or Escape', () => {

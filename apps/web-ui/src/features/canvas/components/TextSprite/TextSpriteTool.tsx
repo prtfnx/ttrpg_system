@@ -1,6 +1,7 @@
 import { useGameStore } from '@/store';
 import { useOptionalProtocol } from '@app/providers';
 import { canInteract } from '@features/session/types/roles';
+import { onWasmEvent } from '@lib/wasm/wasmEvents';
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { saveTextSprite, type TextSpriteCommand } from './textSpriteCommands';
 import { DEFAULT_TEXT, parseTextSpriteMetadata, type TextSpriteDescriptor } from './textSpriteModel';
@@ -52,10 +53,10 @@ export function TextSpriteTool({ activeLayer, activeTool, onSpriteCreated, onErr
 
   useEffect(() => {
     if (activeTool !== 'text' || !activeTableId || !canInteract(role)) return;
-    const place = (event: Event) => {
+    return onWasmEvent('textSpriteClick', position => {
       if (draft) return;
-      const position = (event as CustomEvent<{ x: number; y: number }>).detail;
-      if (!position || !Number.isFinite(position.x) || !Number.isFinite(position.y)) return;
+      if (position?.tableId !== activeTableId || activeTableId !== useGameStore.getState().activeTableId
+        || !Number.isFinite(position.x) || !Number.isFinite(position.y)) return;
       if (!['map', 'tokens', 'dungeon_master'].includes(activeLayer)) {
         setError('Text sprites belong on Map, Tokens, or the DM layer, not an obstacle or lighting layer.');
         return;
@@ -63,9 +64,7 @@ export function TextSpriteTool({ activeLayer, activeTool, onSpriteCreated, onErr
       setDraft({ id: crypto.randomUUID(), tableId: activeTableId, x: position.x, y: position.y,
         layer: activeLayer, descriptor: { ...DEFAULT_TEXT }, metadata: {}, revision: null });
       setError(null);
-    };
-    window.addEventListener('textSpriteClick', place);
-    return () => window.removeEventListener('textSpriteClick', place);
+    });
   }, [activeLayer, activeTableId, activeTool, draft, role]);
 
   const selectedSprite = selected.length === 1 ? sprites.find(sprite => sprite.id === selected[0] && sprite.tableId === activeTableId) : null;
@@ -75,7 +74,7 @@ export function TextSpriteTool({ activeLayer, activeTool, onSpriteCreated, onErr
     ? { ...current, descriptor: { ...current.descriptor, ...changes } } : null);
 
   const save = async () => {
-    if (!draft || !protocol || saving) return;
+    if (!draft || !protocol || saving || draft.tableId !== useGameStore.getState().activeTableId) return;
     const abort = new AbortController();
     abortRef.current = abort;
     setSaving(true);

@@ -90,6 +90,25 @@ function createTestCharacter(overrides: Partial<Character> = {}): Character {
 describe('TokenConfigModal - Component UI Tests', () => {
   let onCloseMock: () => void;
 
+  it('closes on a table switch even when the replacement table reuses the token ID', () => {
+    useGameStore.setState({ sprites: [createTestSprite()] });
+    render(<TokenConfigModal tableId="test-table-uuid" spriteId="sprite-1" onClose={onCloseMock} />);
+    expect(onCloseMock).not.toHaveBeenCalled();
+    act(() => useGameStore.setState({
+      activeTableId: 'second', sprites: [createTestSprite({ tableId: 'second', name: 'Other token' })],
+    }));
+    expect(onCloseMock).toHaveBeenCalledOnce();
+    expect(screen.queryByText('Other token')).toBeNull();
+  });
+
+  it('does not request character data for a stale floating window', () => {
+    useGameStore.setState({ sprites: [createTestSprite({ characterId: 'char-1' })] });
+    render(<TokenConfigModal tableId="previous" spriteId="sprite-1" onClose={onCloseMock} />);
+    expect(onCloseMock).toHaveBeenCalledOnce();
+    expect(mockProtocol.loadCharacter).not.toHaveBeenCalled();
+    expect(mockProtocol.requestCharacterList).not.toHaveBeenCalled();
+  });
+
   beforeEach(() => {
     // Reset store
     useGameStore.setState({

@@ -11,20 +11,28 @@ import React, { useEffect, useState } from 'react';
 import styles from './TokenConfigModal.module.css';
 
 interface TokenConfigModalProps {
+  tableId?: string;
   spriteId: string;
   onClose: () => void;
   // When true, renders without the overlay backdrop (used inside FloatingWindow)
   inline?: boolean;
 }
 
-export const TokenConfigModal: React.FC<TokenConfigModalProps> = ({ spriteId, onClose, inline = false }) => {
-  const { sprites, characters, sessionRole, unlinkSpriteFromCharacter, getCharacterForSprite, updateSprite } = useGameStore();
+export const TokenConfigModal: React.FC<TokenConfigModalProps> = ({ tableId, spriteId, onClose, inline = false }) => {
+  const { sprites, characters, sessionRole, activeTableId, unlinkSpriteFromCharacter, updateSprite } = useGameStore();
   const distanceUnit = useGameStore(s => s.distanceUnit);
   const { protocol, isConnected } = useProtocol();
   const { submitCharacterUpdate } = useCharacterUpdateCommand();
 
-  const sprite = sprites.find(s => s.id === spriteId);
-  const linkedCharacter = sprite?.characterId ? getCharacterForSprite(spriteId) : null;
+  const [sourceTableId] = useState(tableId ?? activeTableId);
+  const sprite = sourceTableId && sourceTableId === activeTableId
+    ? sprites.find(s => s.id === spriteId && s.tableId === sourceTableId)
+    : undefined;
+  const hasSprite = Boolean(sprite);
+  useEffect(() => {
+    if (!hasSprite) onClose();
+  }, [hasSprite, onClose]);
+  const linkedCharacter = sprite?.characterId ? characters.find(character => character.id === sprite.characterId) : null;
   const canManageOwnership = isDM(sessionRole);
 
  const [selectedCharacterId, setSelectedCharacterId] = useState<string>(sprite?.characterId || '');
@@ -41,7 +49,7 @@ export const TokenConfigModal: React.FC<TokenConfigModalProps> = ({ spriteId, on
 
   // Fetch session player list for DM ownership controls
   useEffect(() => {
-    if (!canManageOwnership || !protocol || !isConnected) return;
+    if (!hasSprite || !canManageOwnership || !protocol || !isConnected) return;
     protocol.requestPlayerList();
     const handler = (e: Event) => {
       const players = (e as CustomEvent).detail?.players;
@@ -55,18 +63,18 @@ export const TokenConfigModal: React.FC<TokenConfigModalProps> = ({ spriteId, on
     };
     window.addEventListener('player-list-updated', handler);
     return () => window.removeEventListener('player-list-updated', handler);
- }, [canManageOwnership, protocol, isConnected]);
+ }, [hasSprite, canManageOwnership, protocol, isConnected]);
 
   // Load characters if not already loaded
   useEffect(() => {
     const userInfo = authService.getUserInfo();
     const currentUserId = userInfo?.id || 0;
     
-    if (protocol && isConnected && currentUserId && characters.length === 0) {
+    if (hasSprite && protocol && isConnected && currentUserId && characters.length === 0) {
       logger.debug('[TokenConfigModal] Loading character list for user', { currentUserId });
       protocol.requestCharacterList(currentUserId);
     }
- }, [protocol, isConnected, characters.length]);
+ }, [hasSprite, protocol, isConnected, characters.length]);
 
   useEffect(() => {
     if (sprite?.characterId && !linkedCharacter && protocol && isConnected) {

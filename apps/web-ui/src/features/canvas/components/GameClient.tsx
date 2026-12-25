@@ -9,6 +9,7 @@ import { SessionManagementPanel } from '@features/session';
 import { isDM, type SessionRole } from '@features/session/types/roles';
 import { invalidateTablePreview } from '@lib/wasm/invalidateTablePreview';
 import { useWasmRuntime } from '@lib/wasm/runtime';
+import { onWasmEvent } from '@lib/wasm/wasmEvents';
 import { useWindowManager } from '@shared/components/FloatingWindow';
 import { logger } from '@shared/utils/logger';
 import clsx from 'clsx';
@@ -175,19 +176,19 @@ const windowManager = useWindowManager();
 
   // Listen for double-click events from Rust WASM
   useEffect(() => {
-    const handleTokenDoubleClick = (event: Event) => {
-      const spriteId = (event as CustomEvent).detail?.spriteId;
-      if (!spriteId) return;
+    return onWasmEvent('tokenDoubleClick', detail => {
+      if (!detail?.spriteId || !detail.tableId) return;
+      const { tableId, spriteId } = detail;
+      const state = useGameStore.getState();
+      if (state.activeTableId !== tableId || !state.sprites.some(s => s.id === spriteId && s.tableId === tableId)) return;
       logger.debug('[GameClient] Token double-click on sprite', { spriteId });
       windowManagerRef.current.openWindow(
-        `token-config-${spriteId}`,
+        `token-config-${tableId}-${spriteId}`,
         TokenConfigModal as unknown as React.ComponentType<Record<string, unknown>>,
-        { spriteId, inline: true },
+        { tableId, spriteId, inline: true },
         { title: 'Token Configuration', width: 480, height: 700 }
       );
-    };
-    window.addEventListener('tokenDoubleClick', handleTokenDoubleClick);
-    return () => window.removeEventListener('tokenDoubleClick', handleTokenDoubleClick);
+    });
   }, []);
   // Handle drag to resize panels
   const dragRef = React.useRef<{ side: 'left'|'right', startX: number, startWidth: number }|null>(null);

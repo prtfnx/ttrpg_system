@@ -1,4 +1,5 @@
 import { useGameStore } from '@/store';
+import type { Sprite } from '@/types';
 import type { UserInfo } from '@features/auth';
 import { GameClient } from '@features/canvas';
 import { WindowManagerProvider } from '@shared/components/FloatingWindow';
@@ -54,7 +55,7 @@ vi.mock('../../../app/RightPanel', () => ({
 }));
 
 // Helper to create a Sprite
-function createTestSprite(overrides: Partial<Record<string, unknown>> = {}) {
+function createTestSprite(overrides: Partial<Sprite> = {}): Sprite {
   return {
     id: 'sprite-1',
     name: 'Test Token',
@@ -109,6 +110,7 @@ describe('GameClient - Double-Click Detection Tests', () => {
 
     // Reset store
     useGameStore.setState({
+      activeTableId: 'test-table-uuid',
       sprites: [createTestSprite()],
       characters: [],
       currentUserId: 123,
@@ -157,7 +159,7 @@ describe('GameClient - Double-Click Detection Tests', () => {
 
       // Simulate WASM dispatching double-click event
       const event = new CustomEvent('tokenDoubleClick', {
-        detail: { spriteId: 'sprite-1' }
+        detail: { tableId: 'test-table-uuid', spriteId: 'sprite-1' }
       });
       act(() => { window.dispatchEvent(event); });
 
@@ -167,14 +169,27 @@ describe('GameClient - Double-Click Detection Tests', () => {
       });
     });
 
+    it('ignores clicks from another table, missing table IDs and removed tokens', () => {
+      renderGameClient();
+      for (const detail of [
+        { tableId: 'previous-table', spriteId: 'sprite-1' },
+        { spriteId: 'sprite-1' },
+        { tableId: 'test-table-uuid', spriteId: 'removed' },
+      ]) {
+        act(() => { window.dispatchEvent(new CustomEvent('tokenDoubleClick', { detail })); });
+      }
+      expect(screen.queryByTestId('token-config-modal')).toBeNull();
+    });
+
     it('should extract spriteId from event detail correctly', async () => {
       const loggerSpy = vi.spyOn(logger, 'debug').mockImplementation(() => {});
       
       renderGameClient();
 
       const testSpriteId = 'sprite-test-123';
+      act(() => useGameStore.setState({ sprites: [createTestSprite({ id: testSpriteId })] }));
       const event = new CustomEvent('tokenDoubleClick', {
-        detail: { spriteId: testSpriteId }
+        detail: { tableId: 'test-table-uuid', spriteId: testSpriteId }
       });
       act(() => { window.dispatchEvent(event); });
 
@@ -201,7 +216,7 @@ describe('GameClient - Double-Click Detection Tests', () => {
 
       // Double-click on sprite-2
       const event1 = new CustomEvent('tokenDoubleClick', {
-        detail: { spriteId: 'sprite-2' }
+        detail: { tableId: 'test-table-uuid', spriteId: 'sprite-2' }
       });
       act(() => { window.dispatchEvent(event1); });
 
@@ -211,7 +226,7 @@ describe('GameClient - Double-Click Detection Tests', () => {
 
       // Close modal by dispatching a different sprite double-click
       const event2 = new CustomEvent('tokenDoubleClick', {
-        detail: { spriteId: 'sprite-3' }
+        detail: { tableId: 'test-table-uuid', spriteId: 'sprite-3' }
       });
       act(() => { window.dispatchEvent(event2); });
 
@@ -277,7 +292,7 @@ describe('GameClient - Double-Click Detection Tests', () => {
       } as unknown as Parameters<typeof useGameStore.setState>[0]);
 
       const event = new CustomEvent('tokenDoubleClick', {
-        detail: { spriteId: targetSpriteId }
+        detail: { tableId: 'test-table-uuid', spriteId: targetSpriteId }
       });
       act(() => { window.dispatchEvent(event); });
 
@@ -291,7 +306,7 @@ describe('GameClient - Double-Click Detection Tests', () => {
 
       // Open modal
       const event = new CustomEvent('tokenDoubleClick', {
-        detail: { spriteId: 'sprite-1' }
+        detail: { tableId: 'test-table-uuid', spriteId: 'sprite-1' }
       });
       act(() => { window.dispatchEvent(event); });
 
@@ -315,7 +330,7 @@ describe('GameClient - Double-Click Detection Tests', () => {
       // Dispatch 5 double-click events rapidly
       for (let i = 0; i < 5; i++) {
         const event = new CustomEvent('tokenDoubleClick', {
-          detail: { spriteId: 'sprite-1' }
+          detail: { tableId: 'test-table-uuid', spriteId: 'sprite-1' }
         });
         act(() => { window.dispatchEvent(event); });
       }
@@ -338,13 +353,13 @@ describe('GameClient - Double-Click Detection Tests', () => {
       renderGameClient();
 
       const event = new CustomEvent('tokenDoubleClick', {
-        detail: { spriteId: 'sprite-log-test' }
+        detail: { tableId: 'test-table-uuid', spriteId: 'sprite-1' }
       });
       act(() => { window.dispatchEvent(event); });
 
       expect(loggerSpy).toHaveBeenCalledWith(
         '[GameClient] Token double-click on sprite',
-        { spriteId: 'sprite-log-test' },
+        { spriteId: 'sprite-1' },
       );
 
       loggerSpy.mockRestore();
@@ -355,8 +370,9 @@ describe('GameClient - Double-Click Detection Tests', () => {
 
       // Ensure the event detail is properly typed and accessible
       const spriteId = 'type-test-sprite';
+      act(() => useGameStore.setState({ sprites: [createTestSprite({ id: spriteId })] }));
       const event = new CustomEvent('tokenDoubleClick', {
-        detail: { spriteId, extraData: 'should be ignored' }
+        detail: { tableId: 'test-table-uuid', spriteId, extraData: 'should be ignored' }
       });
       act(() => { window.dispatchEvent(event); });
 

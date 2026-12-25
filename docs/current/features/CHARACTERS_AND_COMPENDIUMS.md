@@ -369,6 +369,11 @@ server and optimistic command: nested siblings survive, null members are removed
 and arrays replace. A single HP update cannot discard another client's AC,
 inventory, or spell slots. `clientProtocol.test.ts` covers this receiving boundary.
 
+Double-clicking a token opens its configuration only when the rendered table
+matches the active table and the token still belongs to it. The editor closes
+if the token disappears or the active table changes, even when the next table
+contains a token with the same ID.
+
 The token configuration panel uses the same versioned character command for
 linked HP, max HP, and AC. It sends only the edited nested stat, preserves other
 optimistic sheet fields using JSON Merge Patch, and displays pending/error/local

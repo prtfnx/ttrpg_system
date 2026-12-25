@@ -1,3 +1,4 @@
+import { useGameStore } from '@/store';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { emitWasmEvent } from '../../wasmEvents';
 import { ActionsClient, TableManager } from '../../generated/ttrpg_rust_core';
@@ -6,7 +7,7 @@ import { WasmRuntime } from '../WasmRuntime';
 const mocks = vi.hoisted(() => {
   const renderEngine = {
     render: vi.fn(),
-    remove_sprite: vi.fn(),
+    remove_sprite: vi.fn(() => true),
     selection_hit_test_sprite: vi.fn(() => 'sprite-1'),
     selection_set_sprites: vi.fn(() => true),
     selection_set_frame: vi.fn(() => true),
@@ -179,6 +180,7 @@ describe('WasmRuntime', () => {
 
   afterEach(() => {
     runtime.dispose();
+    useGameStore.setState({ activeTableId: null });
     vi.unstubAllGlobals();
   });
 
@@ -514,15 +516,22 @@ describe('WasmRuntime', () => {
   });
 
   it('routes Rust sprite create operations through the attached protocol', async () => {
+    useGameStore.setState({ activeTableId: 'table-1' });
     const protocol = { createSprite: vi.fn() };
     runtime.setProtocol(protocol);
     await runtime.attachCanvas(canvas, { userId: null, role: null, activeLayer: 'map' });
 
     const callback = mocks.renderEngine.set_runtime_operation_handler.mock.calls[0][0];
+    runtime.store.setSnapshot({ hydratedTableId: 'table-1', frameTableId: 'table-1' });
+    mocks.renderEngine.get_active_table_id.mockClear();
     callback({
       type: 'spriteCreateRequested',
       data: { sprite_id: 'shape-1', x: 10, y: 12, obstacle_type: 'rectangle' },
     });
+    expect(mocks.renderEngine.get_active_table_id).not.toHaveBeenCalled();
+    expect(mocks.renderEngine.remove_sprite).not.toHaveBeenCalled();
+    expect(protocol.createSprite).not.toHaveBeenCalled();
+    await Promise.resolve();
 
     expect(protocol.createSprite).toHaveBeenCalledWith({
       sprite_id: expect.stringMatching(/^[0-9a-f-]{36}$/),
@@ -533,6 +542,28 @@ describe('WasmRuntime', () => {
     });
     expect(mocks.renderEngine.remove_sprite).toHaveBeenCalledWith('shape-1');
   });
+
+  it.each(['unframed', 'selection', 'hydration', 'detach', 'protocol', 'missing preview'])(
+    'discards a deferred placement after a change in %s', async (change) => {
+      const protocol = { createSprite: vi.fn() };
+      const replacement = { createSprite: vi.fn() };
+      runtime.setProtocol(protocol);
+      await runtime.attachCanvas(canvas, { userId: null, role: null, activeLayer: 'map' });
+      useGameStore.setState({ activeTableId: 'table-1' });
+      runtime.store.setSnapshot({ hydratedTableId: 'table-1', frameTableId: change === 'unframed' ? null : 'table-1' });
+      const callback = mocks.renderEngine.set_runtime_operation_handler.mock.calls[0][0];
+      callback({ type: 'spriteCreateRequested', data: { sprite_id: 'preview' } });
+      if (change === 'selection') useGameStore.setState({ activeTableId: 'table-2' });
+      if (change === 'hydration') mocks.coordinatorCallbacks?.onTableHydrated?.('table-2');
+      if (change === 'detach') runtime.detachCanvas();
+      if (change === 'protocol') runtime.setProtocol(replacement);
+      if (change === 'missing preview') mocks.renderEngine.remove_sprite.mockReturnValueOnce(false);
+      await Promise.resolve();
+      expect(protocol.createSprite).not.toHaveBeenCalled();
+      expect(replacement.createSprite).not.toHaveBeenCalled();
+      expect(mocks.renderEngine.remove_sprite).toHaveBeenCalledTimes(['hydration', 'detach'].includes(change) ? 0 : 1);
+    }
+  );
 
   it('bridges Rust spriteAdded runtime events to existing browser listeners', async () => {
     const listener = vi.fn();

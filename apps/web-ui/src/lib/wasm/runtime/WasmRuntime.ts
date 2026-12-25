@@ -1,3 +1,4 @@
+import { useGameStore } from '@/store';
 import { assetIntegrationService } from '@features/assets';
 import type { PaintObject, PaintObjectInput } from '@features/painting/model/paintObject';
 import { isDM, type SessionRole } from '@features/session/types/roles';
@@ -110,9 +111,6 @@ export class WasmRuntime implements WasmRuntimePort {
       },
     },
   );
-  private readonly runtimeOperationHandler = (operation: WasmRuntimeOperation) => {
-    this.handleRuntimeOperation(operation);
-  };
   private readonly runtimeEventHandler = (event: WasmRuntimeEvent) => {
     this.handleRuntimeEvent(event);
   };
@@ -739,7 +737,9 @@ export class WasmRuntime implements WasmRuntimePort {
   }
 
   private registerRuntimeCallbacks(engine: RenderEngine): void {
-    engine.set_runtime_operation_handler(this.runtimeOperationHandler);
+    engine.set_runtime_operation_handler((operation: WasmRuntimeOperation) => {
+      if (this.renderEngine === engine) this.handleRuntimeOperation(operation);
+    });
     engine.set_runtime_event_handler(this.runtimeEventHandler);
   }
 
@@ -749,17 +749,28 @@ export class WasmRuntime implements WasmRuntimePort {
       return;
     }
 
-    if (!this.isRecord(operation.data)) return;
-    // Rust shapes are placement previews. Only the server acknowledgement may
-    // put a persistent sprite back in the renderer and authoritative store.
-    if (typeof operation.data.sprite_id === 'string') this.renderEngine?.remove_sprite(operation.data.sprite_id);
-    const tableId = this.renderEngine?.get_active_table_id();
-    if (!this.protocol?.createSprite || !tableId) {
-      logger.warn('[WasmRuntime] Cannot route WASM sprite creation without protocol and payload.');
-      return;
-    }
-
-    this.protocol.createSprite({ ...operation.data, table_id: tableId, sprite_id: crypto.randomUUID() });
+    const data = operation.data;
+    if (!this.isRecord(data) || typeof data.sprite_id !== 'string' || !data.sprite_id) return;
+    const previewId = data.sprite_id;
+    const engine = this.renderEngine;
+    const protocol = this.protocol;
+    const { hydratedTableId, frameTableId } = this.status;
+    const selected = useGameStore.getState().activeTableId;
+    // Mouse-up owns a mutable Rust borrow until the callback returns. Even
+    // reading the active table from the engine here would re-enter that borrow.
+    queueMicrotask(() => {
+      try {
+        if (!engine || engine !== this.renderEngine || !hydratedTableId
+          || this.status.hydratedTableId !== hydratedTableId
+          || engine.get_active_table_id() !== hydratedTableId || !engine.remove_sprite(previewId)) return;
+        if (!protocol || protocol !== this.protocol || frameTableId !== hydratedTableId
+          || this.status.frameTableId !== frameTableId || selected !== frameTableId
+          || useGameStore.getState().activeTableId !== frameTableId) return;
+        protocol.createSprite?.({ ...data, table_id: frameTableId, sprite_id: crypto.randomUUID() });
+      } catch (error) {
+        logger.error('Failed to submit WASM shape placement', error);
+      }
+    });
   }
 
   private toRuntimeProtocol(protocol: unknown | null): RuntimeProtocol | null {

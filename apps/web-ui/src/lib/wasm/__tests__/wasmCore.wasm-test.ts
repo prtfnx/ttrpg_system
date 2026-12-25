@@ -61,6 +61,38 @@ function hydrateEmptyTable(engine: RenderEngine, tableId: string): void {
 }
 
 describe('WASM module (real browser)', () => {
+  it('routes a rectangle from real mouse-up without borrowing the renderer recursively', async () => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 220; canvas.height = 140;
+    document.body.append(canvas);
+    const runtime = new WasmRuntime();
+    const tableId = '550e8400-e29b-41d4-a716-446655440035';
+    const previous = useGameStore.getState();
+    const createSprite = vi.fn();
+    try {
+      runtime.start();
+      runtime.setProtocol({ createSprite });
+      const engine = await runtime.attachCanvas(canvas, { userId: 1, role: 'owner', activeLayer: 'tokens' });
+      useGameStore.setState({ activeTableId: tableId });
+      emitProtocolEvent('table-response', { table_data: {
+        table_id: tableId, table_name: 'Shapes', width: 200, height: 120, scale: 1, layers: {},
+      } });
+      await vi.waitFor(() => expect(runtime.status.frameTableId).toBe(tableId));
+      engine.set_input_mode_create_rectangle();
+      engine.handle_mouse_down_full(20, 20, false, false);
+      engine.handle_mouse_move(90, 80);
+      engine.handle_mouse_up(90, 80);
+      await Promise.resolve();
+      expect(createSprite).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+        table_id: tableId, sprite_id: expect.stringMatching(/^[0-9a-f-]{36}$/), obstacle_type: 'rectangle',
+      }));
+      expect(engine.get_layer_sprite_count('tokens')).toBe(0);
+    } finally {
+      runtime.dispose(); canvas.remove();
+      useGameStore.setState(previous);
+    }
+  });
+
   it('cancels an in-progress drag when the next table has a sprite with the same ID', () => {
     const canvas = document.createElement('canvas');
     canvas.width = 200;

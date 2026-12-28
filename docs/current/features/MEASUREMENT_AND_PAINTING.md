@@ -25,6 +25,8 @@ The local ruler reports fractional squares as world pixels divided by grid cell
 size. A 125-pixel line on a 50-pixel grid with five feet per cell spans 2.5
 squares or 12.5 feet. The results panel accepts measurements only for the
 active, rendered table and clears when the tool closes or the table changes.
+**Clear Measurement** removes the local ruler line and returns the toolbar to
+Select. Saved measurements on the table are independent of this control.
 
 The browser computes distances, angles, shapes, and snapping. A completed line
 or shape has a stable ID; the server validates finite, bounded geometry,

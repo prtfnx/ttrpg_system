@@ -1,7 +1,7 @@
 import { useGameStore } from '@/store';
 import { act, fireEvent, screen } from '@testing-library/react';
-import { createMockWasmRuntime, renderWithWasmRuntime } from '@test/utils/wasmRuntimeTestUtils';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { renderWithWasmRuntime } from '@test/utils/wasmRuntimeTestUtils';
+import { beforeEach, describe, expect, it } from 'vitest';
 import { MeasurementTool } from '../MeasurementTool';
 
 const render = renderWithWasmRuntime;
@@ -28,9 +28,9 @@ function dispatchMeasurement(detail = mockMeasurement) {
 
 describe('MeasurementTool', () => {
   beforeEach(() => {
-    const previous = useGameStore.getState().activeTableId;
+    const { activeTableId, activeTool, measurementActive, alignmentActive } = useGameStore.getState();
     useGameStore.setState({ activeTableId: 'a' });
-    return () => useGameStore.setState({ activeTableId: previous });
+    return () => useGameStore.setState({ activeTableId, activeTool, measurementActive, alignmentActive });
   });
 
   it('ignores late, malformed and foreign results and clears on table changes', () => {
@@ -99,15 +99,12 @@ describe('MeasurementTool', () => {
     expect(screen.queryByText('Measurement Results')).toBeNull();
   });
 
-  it('calls runtime render engine set_input_mode_select on clear', () => {
-    const setMode = vi.fn();
-    renderWithWasmRuntime(
-      <MeasurementTool isActive={true} />,
-      createMockWasmRuntime({ getRenderEngine: vi.fn(() => ({ set_input_mode_select: setMode }) as never) }),
-    );
+  it('returns to Select and deactivates the ruler on clear', () => {
+    useGameStore.getState().setActiveTool('measure');
+    render(<MeasurementTool isActive />);
     dispatchMeasurement();
     fireEvent.click(screen.getByText('Clear Measurement'));
-    expect(setMode).toHaveBeenCalled();
+    expect(useGameStore.getState()).toMatchObject({ activeTool: 'select', measurementActive: false });
   });
 
   it('clears measurement when isActive changes to false', () => {

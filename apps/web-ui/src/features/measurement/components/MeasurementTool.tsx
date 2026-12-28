@@ -1,6 +1,6 @@
 import { useGameStore } from '@/store';
 import { onWasmEvent, type WasmEventMap } from '@lib/wasm/wasmEvents';
-import { useRenderEngine } from '@lib/wasm/runtime';
+
 import { logger } from '@shared/utils/logger';
 import clsx from 'clsx';
 import { useEffect, useState } from 'react';
@@ -15,7 +15,7 @@ interface MeasurementToolProps {
 export function MeasurementTool({ isActive }: MeasurementToolProps) {
   const [measurement, setMeasurement] = useState<MeasurementResult | null>(null);
   const [currentUnit, setCurrentUnit] = useState<'ft' | 'm' | 'grid' | 'px'>('ft');
-  const renderEngine = useRenderEngine();
+
 
   const activeTableId = useGameStore(state => state.activeTableId);
 
@@ -49,7 +49,7 @@ export function MeasurementTool({ isActive }: MeasurementToolProps) {
     setMeasurement(null);
     
     // Clear measurement by switching back to select mode
-    renderEngine?.set_input_mode_select();
+    useGameStore.getState().setActiveTool('select');
     logger.debug('[MeasurementTool] Measurement cleared');
   };
 

@@ -359,7 +359,9 @@ impl InputHandler {
         }
     }
 
-    pub fn clear_completed_measurement(&mut self) {
+    pub fn clear_measurement(&mut self) {
+        self.measurement_start = None;
+        self.measurement_current = None;
         self.completed_measurement = None;
     }
 
@@ -906,7 +908,13 @@ mod tests {
 
         // completed measurement persists
         assert!(h.get_measurement_line().is_some());
-        h.clear_completed_measurement();
+        h.clear_measurement();
+        assert!(h.get_measurement_line().is_none());
+
+        h.start_measurement(Vec2::new(1.0, 2.0));
+        h.update_measurement(Vec2::new(3.0, 4.0));
+        h.clear_measurement();
+        assert!(h.end_measurement().is_none());
         assert!(h.get_measurement_line().is_none());
     }
 

@@ -389,6 +389,7 @@ impl RenderEngine {
     // Input mode control
     #[wasm_bindgen]
     pub fn set_input_mode_select(&mut self) {
+        self.input.clear_measurement();
         self.input.input_mode = InputMode::None;
     }
 

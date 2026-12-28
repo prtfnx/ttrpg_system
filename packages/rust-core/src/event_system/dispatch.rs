@@ -125,6 +125,7 @@ impl EventSystem {
         handler: Option<&js_sys::Function>,
         distance: f32,
         game_units: f32,
+        grid_units: f32,
         feet: f32,
         meters: f32,
         angle: f32,
@@ -147,7 +148,7 @@ impl EventSystem {
         js_sys::Reflect::set(
             &detail,
             &"gridUnits".into(),
-            &JsValue::from_f64(game_units as f64),
+            &JsValue::from_f64(grid_units as f64),
         )
         .ok();
         js_sys::Reflect::set(&detail, &"feet".into(), &JsValue::from_f64(feet as f64)).ok();

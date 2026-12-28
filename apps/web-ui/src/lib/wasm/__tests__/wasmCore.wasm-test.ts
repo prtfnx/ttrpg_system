@@ -61,6 +61,29 @@ function hydrateEmptyTable(engine: RenderEngine, tableId: string): void {
 }
 
 describe('WASM module (real browser)', () => {
+  it('reports ruler squares separately from feet on a five-foot grid', () => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 200;
+    canvas.height = 200;
+    const engine = new RenderEngine(canvas);
+    const handler = vi.fn();
+    try {
+      hydrateEmptyTable(engine, '550e8400-e29b-41d4-a716-446655440036');
+      engine.set_runtime_event_handler(handler);
+      engine.set_camera(0, 0, 1);
+      engine.set_input_mode_measurement();
+      engine.handle_mouse_down_full(10, 20, false, true);
+      engine.handle_mouse_move(135, 20);
+      engine.handle_mouse_up(135, 20);
+      expect(handler).toHaveBeenCalledWith(expect.objectContaining({
+        type: 'measurementComplete',
+        data: expect.objectContaining({ distance: 125, gridUnits: 2.5, gameUnits: 12.5, feet: 12.5 }),
+      }));
+    } finally {
+      engine.free();
+    }
+  });
+
   it('routes a rectangle from real mouse-up without borrowing the renderer recursively', async () => {
     const canvas = document.createElement('canvas');
     canvas.width = 220; canvas.height = 140;

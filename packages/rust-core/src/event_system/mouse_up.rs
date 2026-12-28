@@ -235,6 +235,7 @@ impl EventSystem {
                         runtime_event_handler,
                         distance,
                         game_dist,
+                        distance / converter.grid_cell_px(),
                         feet,
                         meters,
                         angle,

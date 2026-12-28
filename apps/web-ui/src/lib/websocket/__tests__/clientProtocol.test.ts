@@ -2656,6 +2656,31 @@ describe('WebClientProtocol', () => {
       expect(fn).toHaveBeenCalledOnce();
     });
 
+    it('confirms late sprite actions without changing the newly selected canvas', async () => {
+      const p = makeProtocol();
+      const confirmation = vi.fn();
+      const scene = vi.fn();
+      const events = ['sprite-response', 'sprite-moved', 'sprite-scaled', 'sprite-rotated', 'canvas-canonical-object'];
+      window.addEventListener('sprite-action-confirmed', confirmation);
+      events.forEach(name => window.addEventListener(name, scene));
+      try {
+        for (const operation of ['move', 'resize', 'rotate', 'remove']) {
+          await dispatch(p, 'sprite_response', {
+            operation, table_id: 'other', sprite_id: 's1', action_id: operation, success: true,
+            to: { x: 1, y: 2 }, width: 3, height: 4, rotation: 90,
+          });
+        }
+        await dispatch(p, 'sprite_response', { operation: 'create', sprite_data: { table_id: 'other', sprite_id: 's1' } });
+        expect(confirmation).toHaveBeenCalledTimes(4);
+        expect(scene).not.toHaveBeenCalled();
+        await dispatch(p, 'sprite_response', { operation: 'remove', table_id: 'table-abc', sprite_id: 's1', success: true });
+        expect(scene).toHaveBeenCalledOnce();
+      } finally {
+        window.removeEventListener('sprite-action-confirmed', confirmation);
+        events.forEach(name => window.removeEventListener(name, scene));
+      }
+    });
+
     it('SPRITE_RESPONSE dispatches sprite-response', async () => {
       const p = makeProtocol();
       const fn = vi.fn();

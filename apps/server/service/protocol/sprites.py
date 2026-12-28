@@ -335,6 +335,7 @@ class _SpritesMixin(_ProtocolBase):
 
             return Message(MessageType.SPRITE_RESPONSE, {
                 'sprite_id': sprite_id,
+                'table_id': table_id,
                 'operation': 'remove',
                 'success': True
             })
@@ -478,6 +479,7 @@ class _SpritesMixin(_ProtocolBase):
             accepted = result.data or {}
             response_data = {
                 'sprite_id': sprite_id,
+                'table_id': table_id,
                 'operation': 'move',
                 'to': {'x': accepted.get('x'), 'y': accepted.get('y')},
                 'success': True
@@ -534,6 +536,7 @@ class _SpritesMixin(_ProtocolBase):
         if result.success:
             response_data = {
                 'sprite_id': sprite_id,
+                'table_id': table_id,
                 'operation': 'resize',
                 'width': width,
                 'height': height,
@@ -586,6 +589,7 @@ class _SpritesMixin(_ProtocolBase):
         if result.success:
             response_data = {
                 'sprite_id': sprite_id,
+                'table_id': table_id,
                 'operation': 'rotate',
                 'rotation': rotation,
                 'success': True

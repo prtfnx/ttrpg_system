@@ -163,6 +163,11 @@ Current sprite messages:
 - `compendium_sprite_update`
 - `compendium_sprite_remove`
 
+Direct `sprite_response` replies for creation, movement, resizing, rotation and
+removal carry the originating `table_id`. A late success can confirm a pending
+action after switching tables. Only replies for the active table update its
+canvas, including the case where both tables contain the same sprite ID.
+
 Nested sprite operations inside `sprite_update` are rejected. Use the dedicated
 sprite messages. Every persistent sprite mutation and compendium sprite
 mutation requires a non-empty top-level `table_id`; the server rejects missing

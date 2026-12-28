@@ -262,6 +262,7 @@ class TestDeleteSprite:
         msg = Message(MessageType.SPRITE_REMOVE, {"sprite_id": "sp-1", "table_id": "t1"})
         resp = await proto.handle_delete_sprite(msg, "c1")
         assert resp.type == MessageType.SPRITE_RESPONSE
+        assert resp.data["table_id"] == "t1"
         assert resp.data["operation"] == "remove"
 
     async def test_failed_delete_returns_error(self):
@@ -360,6 +361,7 @@ class TestScaleSprite:
         msg = Message(MessageType.SPRITE_SCALE, {"sprite_id": "sp-1", "table_id": "t1", "width": 2.0, "height": 3.0})
         resp = await proto.handle_scale_sprite(msg, "c1")
         assert resp.type == MessageType.SPRITE_RESPONSE
+        assert resp.data["table_id"] == "t1"
         assert resp.data["width"] == 2.0
 
     async def test_failed_scale_returns_error(self):
@@ -407,6 +409,7 @@ class TestRotateSprite:
         msg = Message(MessageType.SPRITE_ROTATE, {"sprite_id": "sp-1", "table_id": "t1", "rotation": 90.0})
         resp = await proto.handle_rotate_sprite(msg, "c1")
         assert resp.type == MessageType.SPRITE_RESPONSE
+        assert resp.data["table_id"] == "t1"
         assert resp.data["rotation"] == 90.0
 
     async def test_failed_rotate_returns_error(self):
@@ -665,6 +668,7 @@ class TestMoveSpriteResult:
         resp = await proto.handle_move_sprite(msg, "c1")
 
         assert resp.type == MessageType.SPRITE_RESPONSE
+        assert resp.data["table_id"] == "t1"
         assert resp.data["operation"] == "move"
         assert any(m.type == MessageType.SPRITE_MOVE for m in broadcasts)
 

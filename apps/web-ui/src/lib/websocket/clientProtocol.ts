@@ -3331,6 +3331,7 @@ export class WebClientProtocol {
       emitProtocolEvent('sprite-action-confirmed', { actionId: data.action_id,
         ...(state && Object.values(state).every(Number.isFinite) ? { state } : {}) });
     }
+    if (!this.targetsActiveTable(message.data)) return;
     emitProtocolEvent('sprite-response', message.data);
     if (message.data?.success) {
       const data = message.data;

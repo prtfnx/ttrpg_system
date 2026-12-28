@@ -81,7 +81,7 @@ class _ProtocolBase:
         raise NotImplementedError
 
     # ── object lookup ─────────────────────────────────────────────────────────
-    async def _can_control_sprite(self, sprite_id: str, user_id: Optional[int]) -> bool:
+    async def _can_control_sprite(self, table_id: str, sprite_id: str, user_id: Optional[int]) -> bool:
         raise NotImplementedError
 
     # ── cross-mixin: assets ───────────────────────────────────────────────────

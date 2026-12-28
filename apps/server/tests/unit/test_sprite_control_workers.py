@@ -56,10 +56,10 @@ async def test_unloaded_permissions_are_detached_scoped_and_fail_closed(control,
     with control.factory() as db:
         db.query(models.Entity).one().controlled_by = raw
         db.commit()
-    assert await control.proto._can_control_sprite('token', 7) is allowed
+    assert await control.proto._can_control_sprite(str(control.table.table_id), 'token', 7) is allowed
     assert len(control.closed) == 1
     control.proto.session_manager.game_session_db_id = 2
-    assert not await control.proto._can_control_sprite('token', 7)
+    assert not await control.proto._can_control_sprite(str(control.table.table_id), 'token', 7)
     assert len(control.closed) == 2
 
 
@@ -76,17 +76,37 @@ async def test_linked_ownership_cannot_cross_sessions_or_archive(control, source
         entity = db.query(models.Entity).one()
         entity.character_id, entity.controlled_by = 'source', '[8]'
         db.commit()
-    assert await control.proto._can_control_sprite('token', 7) is allowed
-    assert await control.proto._can_control_sprite('token', 1) is allowed
+    assert await control.proto._can_control_sprite(str(control.table.table_id), 'token', 7) is allowed
+    assert await control.proto._can_control_sprite(str(control.table.table_id), 'token', 1) is allowed
+
+
+async def test_unloaded_control_requires_the_requested_table_even_with_a_matching_live_id(control):
+    other = control.proto.table_manager.create_table('Other', 1000, 1000)
+    other.add_entity({'sprite_id': 'token', 'controlled_by': [8]})
+    assert not await control.proto._can_control_sprite(str(other.table_id), 'token', 7)
+    assert await control.proto._can_control_sprite(str(control.table.table_id), 'token', 7)
+    assert not await control.proto._can_control_sprite('unknown', 'token', 8)
+    assert not await control.proto._can_control_sprite('unknown', 'token', 7)
+    assert len(control.closed) == 3
+
+
+async def test_live_removal_overrides_persisted_grant(control):
+    table_id = str(control.table.table_id)
+    token = control.table.find_entity_by_sprite_id('token')
+    assert token is not None
+    control.table.remove_entity(token.entity_id)
+    control.proto.table_manager.tables[table_id] = control.table
+    assert not await control.proto._can_control_sprite(table_id, 'token', 7)
+    assert not control.closed
 
 
 async def test_live_permission_checks_do_not_submit_database_work(control, monkeypatch):
     def unexpected(*args):
         raise AssertionError('Live permission must not query storage')
     monkeypatch.setattr(sprite_control, 'SessionLocal', unexpected)
-    control.proto.table_manager.tables = {'live': control.table}
-    assert await control.proto._can_control_sprite('token', 7)
-    assert not await control.proto._can_control_sprite('token', 8)
+    control.proto.table_manager.tables = {str(control.table.table_id): control.table}
+    assert await control.proto._can_control_sprite(str(control.table.table_id), 'token', 7)
+    assert not await control.proto._can_control_sprite(str(control.table.table_id), 'token', 8)
     assert not control.closed
 
 
@@ -100,15 +120,15 @@ async def test_edit_only_and_revoked_character_grants_do_not_allow_control(contr
         entity = db.query(models.Entity).one()
         entity.character_id, entity.controlled_by = 'source', '[8]'
         db.commit()
-    assert not await control.proto._can_control_sprite('token', 7)
+    assert not await control.proto._can_control_sprite(str(control.table.table_id), 'token', 7)
     with control.factory() as db:
         db.query(models.CharacterPermission).one().can_control = True
         db.commit()
-    assert await control.proto._can_control_sprite('token', 7)
+    assert await control.proto._can_control_sprite(str(control.table.table_id), 'token', 7)
     with control.factory() as db:
         db.query(models.CharacterPermission).delete()
         db.commit()
-    assert not await control.proto._can_control_sprite('token', 7)
+    assert not await control.proto._can_control_sprite(str(control.table.table_id), 'token', 7)
 
 
 async def test_cancelled_permission_read_keeps_loop_responsive_and_closes_session(control, monkeypatch):
@@ -126,7 +146,7 @@ async def test_cancelled_permission_read_keeps_loop_responsive_and_closes_sessio
             closed.set()
 
     monkeypatch.setattr(sprite_control, 'SessionLocal', slow)
-    task = asyncio.create_task(control.proto._can_control_sprite('token', 7))
+    task = asyncio.create_task(control.proto._can_control_sprite(str(control.table.table_id), 'token', 7))
     try:
         assert await asyncio.to_thread(entered.wait, 2)
         await asyncio.wait_for(asyncio.sleep(0), 1)
@@ -144,6 +164,6 @@ async def test_storage_failure_denies_and_missing_session_never_queries(control,
     def failed():
         raise RuntimeError('Storage unavailable')
     monkeypatch.setattr(sprite_control, 'SessionLocal', failed)
-    assert not await control.proto._can_control_sprite('token', 7)
+    assert not await control.proto._can_control_sprite(str(control.table.table_id), 'token', 7)
     control.proto.session_manager.game_session_db_id = None
-    assert not await control.proto._can_control_sprite('token', 7)
+    assert not await control.proto._can_control_sprite(str(control.table.table_id), 'token', 7)

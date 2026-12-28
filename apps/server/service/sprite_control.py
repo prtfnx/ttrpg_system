@@ -18,10 +18,10 @@ def controller_ids(value: object) -> set[int]:
             if not isinstance(item, bool) and str(item).lstrip('-').isdigit()}
 
 
-def can_control_persisted_sprite(session_id: int, sprite_id: str, user_id: int) -> bool:
+def can_control_persisted_sprite(session_id: int, table_id: str, sprite_id: str, user_id: int) -> bool:
     with SessionLocal() as db:
         entity = db.query(Entity).join(VirtualTable, Entity.table_id == VirtualTable.id).filter(
-            Entity.sprite_id == sprite_id, VirtualTable.session_id == session_id,
+            VirtualTable.session_id == session_id, VirtualTable.table_id == table_id, Entity.sprite_id == sprite_id,
         ).one_or_none()
         if entity is None:
             return False

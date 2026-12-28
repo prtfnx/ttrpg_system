@@ -364,7 +364,7 @@ class _SpritesMixin(_ProtocolBase):
             return Message(MessageType.ERROR, {'error': 'Spectators cannot move sprites'})
         if not is_dm(role):
             user_id_check = self._get_user_id(msg, client_id)
-            if not await self._can_control_sprite(sprite_id, user_id_check):
+            if not await self._can_control_sprite(table_id, sprite_id, user_id_check):
                 return Message(MessageType.ERROR, {'error': 'You do not control this sprite'})
 
         from service.combat_engine import CombatEngine
@@ -526,7 +526,7 @@ class _SpritesMixin(_ProtocolBase):
         if not can_interact(role):
             return Message(MessageType.ERROR, {'error': 'Spectators cannot modify sprites'})
         if not is_dm(role):
-            if not await self._can_control_sprite(sprite_id, self._get_user_id(msg, client_id)):
+            if not await self._can_control_sprite(table_id, sprite_id, self._get_user_id(msg, client_id)):
                 return Message(MessageType.ERROR, {'error': 'You do not control this sprite'})
         session_id = self._get_session_id(msg)
         result = await self.actions.update_sprite(table_id, sprite_id, session_id=session_id, width=width, height=height)
@@ -574,7 +574,7 @@ class _SpritesMixin(_ProtocolBase):
         if not can_interact(role):
             return Message(MessageType.ERROR, {'error': 'Spectators cannot modify sprites'})
         if not is_dm(role):
-            if not await self._can_control_sprite(sprite_id, self._get_user_id(msg, client_id)):
+            if not await self._can_control_sprite(table_id, sprite_id, self._get_user_id(msg, client_id)):
                 return Message(MessageType.ERROR, {'error': 'You do not control this sprite'})
         session_id = self._get_session_id(msg)
         result = await self.actions.rotate_sprite(
@@ -619,14 +619,14 @@ class _SpritesMixin(_ProtocolBase):
         x, y = _finite_number(data.get('x')), _finite_number(data.get('y'))
         if not sprite_id or x is None or y is None:
             return
-        role = self._get_client_role(client_id)
-        if not is_dm(role):
-            user_id = self._get_user_id(msg, client_id)
-            if not await self._can_control_sprite(sprite_id, user_id):
-                return  # silently drop — player doesn't own this sprite
         table_id = _get_required_table_id(data)
         if table_id is None:
             return
+        role = self._get_client_role(client_id)
+        if not is_dm(role):
+            user_id = self._get_user_id(msg, client_id)
+            if not await self._can_control_sprite(table_id, sprite_id, user_id):
+                return  # silently drop — player doesn't own this sprite
         preview = _preview_fields(data, client_id)
         if preview is None:
             return
@@ -645,14 +645,14 @@ class _SpritesMixin(_ProtocolBase):
         height = _sprite_dimension(data.get('height'))
         if not sprite_id or width is None or height is None:
             return
-        role = self._get_client_role(client_id)
-        if not is_dm(role):
-            user_id = self._get_user_id(msg, client_id)
-            if not await self._can_control_sprite(sprite_id, user_id):
-                return
         table_id = _get_required_table_id(data)
         if table_id is None:
             return
+        role = self._get_client_role(client_id)
+        if not is_dm(role):
+            user_id = self._get_user_id(msg, client_id)
+            if not await self._can_control_sprite(table_id, sprite_id, user_id):
+                return
         preview = _preview_fields(data, client_id)
         if preview is None:
             return
@@ -670,14 +670,14 @@ class _SpritesMixin(_ProtocolBase):
         rotation = _finite_number(data.get('rotation'))
         if not sprite_id or rotation is None:
             return
-        role = self._get_client_role(client_id)
-        if not is_dm(role):
-            user_id = self._get_user_id(msg, client_id)
-            if not await self._can_control_sprite(sprite_id, user_id):
-                return
         table_id = _get_required_table_id(data)
         if table_id is None:
             return
+        role = self._get_client_role(client_id)
+        if not is_dm(role):
+            user_id = self._get_user_id(msg, client_id)
+            if not await self._can_control_sprite(table_id, sprite_id, user_id):
+                return
         preview = _preview_fields(data, client_id)
         if preview is None:
             return
@@ -714,7 +714,7 @@ class _SpritesMixin(_ProtocolBase):
         user_id = self._get_user_id(msg, client_id)
         if not can_interact(role):
             return Message(MessageType.ERROR, {'error': 'Spectators cannot modify sprites'})
-        if not is_dm(role) and not await self._can_control_sprite(sprite_id, user_id):
+        if not is_dm(role) and not await self._can_control_sprite(table_id, sprite_id, user_id):
             logger.warning(f"User {user_id} attempted to update sprite {sprite_id} without permission")
             return Message(MessageType.ERROR, {'error': 'Permission denied: you cannot control this sprite'})
 

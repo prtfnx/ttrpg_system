@@ -142,7 +142,7 @@ class TestGetUserId:
 class TestCanControlSprite:
     async def test_denies_when_no_user_id(self):
         s = _Stub()
-        assert await s._can_control_sprite("sp-1", None) is False
+        assert await s._can_control_sprite("t1", "sp-1", None) is False
 
     async def test_allows_when_in_memory_entity_has_user_in_controlled_by(self):
         s = _Stub()
@@ -151,7 +151,7 @@ class TestCanControlSprite:
         table = MagicMock()
         table.find_entity_by_sprite_id.return_value = entity
         s.table_manager.tables = {"t1": table}
-        assert await s._can_control_sprite("sp-1", 42) is True
+        assert await s._can_control_sprite("t1", "sp-1", 42) is True
 
     async def test_denies_when_controlled_by_empty_dm_only(self):
         s = _Stub()
@@ -160,7 +160,7 @@ class TestCanControlSprite:
         table = MagicMock()
         table.find_entity_by_sprite_id.return_value = entity
         s.table_manager.tables = {"t1": table}
-        assert await s._can_control_sprite("sp-1", 1) is False
+        assert await s._can_control_sprite("t1", "sp-1", 1) is False
 
     async def test_denies_when_user_not_in_controlled_by(self):
         s = _Stub()
@@ -169,7 +169,7 @@ class TestCanControlSprite:
         table = MagicMock()
         table.find_entity_by_sprite_id.return_value = entity
         s.table_manager.tables = {"t1": table}
-        assert await s._can_control_sprite("sp-1", 99) is False
+        assert await s._can_control_sprite("t1", "sp-1", 99) is False
 
     async def test_handles_json_string_controlled_by(self):
         s = _Stub()
@@ -178,7 +178,7 @@ class TestCanControlSprite:
         table = MagicMock()
         table.find_entity_by_sprite_id.return_value = entity
         s.table_manager.tables = {"t1": table}
-        assert await s._can_control_sprite("sp-1", 5) is True
+        assert await s._can_control_sprite("t1", "sp-1", 5) is True
 
     async def test_denies_when_sprite_not_found_anywhere(self):
         s = _Stub()
@@ -186,9 +186,9 @@ class TestCanControlSprite:
         table.find_entity_by_sprite_id.return_value = None
         s.table_manager.tables = {"t1": table}
         s.table_manager.db_session = None
-        assert await s._can_control_sprite("ghost", 1) is False
+        assert await s._can_control_sprite("t1", "ghost", 1) is False
 
     async def test_exception_fails_closed(self):
         s = _Stub()
         s.table_manager.tables = MagicMock(side_effect=RuntimeError("boom"))
-        assert await s._can_control_sprite("sp-1", 1) is False
+        assert await s._can_control_sprite("t1", "sp-1", 1) is False

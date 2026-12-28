@@ -105,34 +105,30 @@ class _HelpersMixin(_ProtocolBase):
                 return int(uid)
         return None
 
-    async def _can_control_sprite(self, sprite_id: str, user_id: Optional[int]) -> bool:
+    async def _can_control_sprite(self, table_id: str, sprite_id: str, user_id: Optional[int]) -> bool:
         """Check if user can control (move/resize/rotate) a sprite.
 
-        Authoritative check order:
-        1. If user_id is unknown (unauthenticated), deny immediately.
-        2. Check the in-memory VirtualTable entity first — it is always
-           up-to-date, even for sprites just created before the first DB flush.
-        3. Fall back to the DB entity record.
-        The function fails *closed*: any exception → deny.
+        A loaded table owns both controller changes and removals. Only an
+        unloaded table may use the session- and table-scoped durable lookup.
         """
         if user_id is None:
             logger.warning(f'_can_control_sprite: no user_id for sprite {sprite_id} — denying')
             return False
 
         try:
-            # ── 1. In-memory check (covers freshly created sprites) ──────────
-            for table in (self.table_manager.tables.values()
-                          if hasattr(self.table_manager, 'tables') else []):
+            if not isinstance(table_id, str) or not table_id.strip():
+                return False
+            table = self.table_manager.tables.get(table_id)
+            if table is not None:
                 entity = table.find_entity_by_sprite_id(sprite_id)
-                if entity is not None:
-                    return user_id in controller_ids(entity.controlled_by)
+                return entity is not None and user_id in controller_ids(entity.controlled_by)
 
             # Send only trusted scalar identity to a worker-owned session.
             session_id = getattr(self.session_manager, 'game_session_db_id', None)
             if (getattr(self.table_manager, 'db_session', None)
                     and isinstance(session_id, int) and not isinstance(session_id, bool)
                     and session_id > 0):
-                return await run_blocking(can_control_persisted_sprite, session_id, sprite_id, user_id)
+                return await run_blocking(can_control_persisted_sprite, session_id, table_id, sprite_id, user_id)
 
             # No DB and sprite not found in memory → deny
             return False

@@ -69,7 +69,7 @@ class _ProtoStub(_SpritesMixin):
     async def _broadcast_error(self, client_id, error_message):
         pass
 
-    async def _can_control_sprite(self, sprite_id, user_id):
+    async def _can_control_sprite(self, table_id, sprite_id, user_id):
         return True
 
     async def _broadcast_character_event(
@@ -475,13 +475,19 @@ class TestSpritePreviewHandlers:
         await proto.handle_sprite_rotate_preview(msg, "c1")
         assert broadcasts[0].type == MessageType.SPRITE_ROTATE_PREVIEW
 
-    async def test_player_without_ownership_drag_preview_is_silent(self):
+    @pytest.mark.parametrize("kind, fields", [
+        ("drag", {"x": 0.0, "y": 0.0}),
+        ("resize", {"width": 2.0, "height": 3.0}),
+        ("rotate", {"rotation": 45.0}),
+    ])
+    async def test_player_without_ownership_preview_is_silent(self, kind, fields):
         proto = _ProtoStub(role="player")
         proto._can_control_sprite = AsyncMock(return_value=False)
         proto.broadcast_filtered = AsyncMock()
-        msg = Message(MessageType.SPRITE_DRAG_PREVIEW, {"id": "sp-other", "x": 0.0, "y": 0.0})
-        await proto.handle_sprite_drag_preview(msg, "c1")
-        proto.broadcast_filtered.assert_not_called()
+        msg = Message(MessageType[f"SPRITE_{kind.upper()}_PREVIEW"], {"id": "sp-other", "table_id": "t1", **fields})
+        await getattr(proto, f"handle_sprite_{kind}_preview")(msg, "c1")
+        proto._can_control_sprite.assert_awaited_once_with("t1", "sp-other", proto._user_id)
+        proto.broadcast_filtered.assert_not_awaited()
 
 
 # ---------------------------------------------------------------------------

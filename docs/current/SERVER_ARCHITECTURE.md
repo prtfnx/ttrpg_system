@@ -88,8 +88,9 @@ socket draining happens outside the lock. Admitted choice mutations retain
 ownership through settlement/publication despite repeated cancellation. Cancelled
 join reads cannot restore their late results. See [Encounters](features/ENCOUNTERS.md).
 
-Sprite-control checks keep their in-memory fast path. Unloaded-token checks use
-`service/sprite_control.py` with the authenticated numeric session ID, scoped
+Player edits and previews check control on the requested table. A loaded table
+is authoritative even when the sprite has been removed. Only unloaded tables use
+`service/sprite_control.py` with the authenticated numeric session ID, table ID, sprite ID,
 entity/character queries and normalized `CharacterPermission.can_control` grants.
 Empty or malformed token controllers remain DM-only; storage errors deny.
 Compendium token resolver initialization (mapping-file reads) and database asset

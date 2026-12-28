@@ -87,7 +87,19 @@ export type WasmEventMap = {
   'wallDrawn': { tableId: string; x1: number; y1: number; x2: number; y2: number };
   'polygonCreated': { tableId: string; vertices: Array<{ x: number; y: number }> };
   'tokenDoubleClick': { tableId: string; spriteId: string };
-  'measurementComplete': Record<string, unknown>;
+  'measurementComplete': {
+    tableId: string;
+    gameUnits: number;
+    distance: number;
+    gridUnits: number;
+    feet: number;
+    meters: number;
+    angle: number;
+    startX: number;
+    startY: number;
+    endX: number;
+    endY: number;
+  };
   'textSpriteClick': { tableId: string; x: number; y: number };
 
   // Protocol → WASM confirmations

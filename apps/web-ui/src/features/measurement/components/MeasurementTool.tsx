@@ -1,20 +1,12 @@
+import { useGameStore } from '@/store';
+import { onWasmEvent, type WasmEventMap } from '@lib/wasm/wasmEvents';
 import { useRenderEngine } from '@lib/wasm/runtime';
 import { logger } from '@shared/utils/logger';
 import clsx from 'clsx';
 import { useEffect, useState } from 'react';
 import styles from './MeasurementTool.module.css';
 
-interface MeasurementResult {
-  distance: number;
-  gridUnits: number;
-  feet: number;
-  meters: number;
-  angle: number;
-  startX: number;
-  startY: number;
-  endX: number;
-  endY: number;
-}
+type MeasurementResult = WasmEventMap['measurementComplete'];
 
 interface MeasurementToolProps {
   isActive: boolean;
@@ -25,26 +17,20 @@ export function MeasurementTool({ isActive }: MeasurementToolProps) {
   const [currentUnit, setCurrentUnit] = useState<'ft' | 'm' | 'grid' | 'px'>('ft');
   const renderEngine = useRenderEngine();
 
-  // Listen for measurement completion from Rust
-  useEffect(() => {
-    const handleMeasurementComplete = (event: CustomEvent<MeasurementResult>) => {
-      logger.debug('[MeasurementTool] Received measurement from Rust', event.detail);
-      setMeasurement(event.detail);
-    };
+  const activeTableId = useGameStore(state => state.activeTableId);
 
-    window.addEventListener('measurementComplete', handleMeasurementComplete as EventListener);
-    
-    return () => {
-      window.removeEventListener('measurementComplete', handleMeasurementComplete as EventListener);
-    };
-  }, []);
-
-  // Clear measurement when tool is deactivated
   useEffect(() => {
-    if (!isActive) {
-      setMeasurement(null);
-    }
-  }, [isActive]);
+    setMeasurement(null);
+    if (!isActive || !activeTableId) return;
+
+    return onWasmEvent('measurementComplete', result => {
+      if (result?.tableId !== activeTableId || useGameStore.getState().activeTableId !== activeTableId) return;
+      const { distance, gridUnits, feet, meters, angle } = result;
+      if ([distance, gridUnits, feet, meters, angle].every(Number.isFinite)) {
+        setMeasurement(result);
+      }
+    });
+  }, [activeTableId, isActive]);
 
   const formatDistance = (measurement: MeasurementResult): string => {
     switch (currentUnit) {
@@ -67,7 +53,7 @@ export function MeasurementTool({ isActive }: MeasurementToolProps) {
     logger.debug('[MeasurementTool] Measurement cleared');
   };
 
-  if (!measurement) return null;
+  if (!isActive || !measurement || measurement.tableId !== activeTableId) return null;
 
   // NOTE: Label is now rendered directly in Rust/WebGL on the arrow
   // No need for screen coordinate conversion or HTML overlay positioning

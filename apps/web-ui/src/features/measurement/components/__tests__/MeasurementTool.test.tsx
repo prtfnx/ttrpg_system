@@ -1,11 +1,14 @@
+import { useGameStore } from '@/store';
 import { act, fireEvent, screen } from '@testing-library/react';
 import { createMockWasmRuntime, renderWithWasmRuntime } from '@test/utils/wasmRuntimeTestUtils';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { MeasurementTool } from '../MeasurementTool';
 
 const render = renderWithWasmRuntime;
 
 const mockMeasurement = {
+  tableId: 'a',
+  gameUnits: 30,
   distance: 141.4,
   gridUnits: 2.0,
   feet: 30.0,
@@ -24,6 +27,27 @@ function dispatchMeasurement(detail = mockMeasurement) {
 }
 
 describe('MeasurementTool', () => {
+  beforeEach(() => {
+    const previous = useGameStore.getState().activeTableId;
+    useGameStore.setState({ activeTableId: 'a' });
+    return () => useGameStore.setState({ activeTableId: previous });
+  });
+
+  it('ignores late, malformed and foreign results and clears on table changes', () => {
+    const { rerender, container } = render(<MeasurementTool isActive={false} />);
+    dispatchMeasurement();
+    rerender(<MeasurementTool isActive />);
+    dispatchMeasurement({ ...mockMeasurement, tableId: 'b' });
+    dispatchMeasurement({ ...mockMeasurement, feet: NaN });
+    expect(container.firstChild).toBeNull();
+    dispatchMeasurement();
+    expect(container.firstChild).not.toBeNull();
+    act(() => useGameStore.setState({ activeTableId: 'b' }));
+    expect(container.firstChild).toBeNull();
+    act(() => useGameStore.setState({ activeTableId: 'a' }));
+    expect(container.firstChild).toBeNull();
+  });
+
   it('renders nothing when inactive and no measurement', () => {
     const { container } = render(<MeasurementTool isActive={false} />);
     expect(container.firstChild).toBeNull();

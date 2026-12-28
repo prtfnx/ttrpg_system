@@ -663,6 +663,7 @@ describe('WasmRuntime', () => {
     callback({ type: 'lightMoved', data: { lightId: 'stale', x: 1, y: 2 } });
     callback({ type: 'wallMoved', data: { wallId: 'stale' } });
     callback({ type: 'polygonCreated', data: { vertices: [] } });
+    callback({ type: 'measurementComplete', data: { distance: 10 } });
     callback({ type: 'tokenDoubleClick', data: { spriteId: 'stale' } });
     callback({ type: 'textSpriteClick', data: { x: 1, y: 1 } });
     runtime.store.setSnapshot({ hydratedTableId: 'table-1', frameTableId: 'table-1' });
@@ -680,7 +681,7 @@ describe('WasmRuntime', () => {
     callback({ type: 'wallDrawn', data: { x1: 5, y1: 6, x2: 7, y2: 8 } });
     callback({ type: 'polygonCreated', data: { vertices: [{ x: 1, y: 2 }] } });
     callback({ type: 'tokenDoubleClick', data: { spriteId: 's1' } });
-    callback({ type: 'measurementComplete', data: { distance: 10, gameUnits: 5, gridUnits: 5 } });
+    callback({ type: 'measurementComplete', data: { distance: 10, gameUnits: 5, gridUnits: 1 } });
     callback({ type: 'textSpriteClick', data: { x: 15, y: 20 } });
     callback({ type: 'spriteOperationCompleted', data: { spriteId: 's1', operation: 'move', data: { x: 1, y: 2 } } });
     callback({ type: 'assetDownloadRequested', data: { asset_id: 'asset-1' } });
@@ -696,7 +697,7 @@ describe('WasmRuntime', () => {
       ['wallDrawn', { tableId: 'table-1', x1: 5, y1: 6, x2: 7, y2: 8 }],
       ['polygonCreated', { tableId: 'table-1', vertices: [{ x: 1, y: 2 }] }],
       ['tokenDoubleClick', { tableId: 'table-1', spriteId: 's1' }],
-      ['measurementComplete', { distance: 10, gameUnits: 5, gridUnits: 5 }],
+      ['measurementComplete', { tableId: 'table-1', distance: 10, gameUnits: 5, gridUnits: 1 }],
       ['textSpriteClick', { tableId: 'table-1', x: 15, y: 20 }],
       ['wasm-sprite-operation', { tableId: 'table-1', spriteId: 's1', operation: 'move', data: { x: 1, y: 2 } }],
       ['request-asset-download', { asset_id: 'asset-1' }],

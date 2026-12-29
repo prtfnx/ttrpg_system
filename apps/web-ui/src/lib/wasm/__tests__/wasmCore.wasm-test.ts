@@ -61,6 +61,33 @@ function hydrateEmptyTable(engine: RenderEngine, tableId: string): void {
 }
 
 describe('WASM module (real browser)', () => {
+  it('keeps the ruler usable after switching tables without completing the old line', () => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 200;
+    canvas.height = 200;
+    const engine = new RenderEngine(canvas);
+    const handler = vi.fn();
+    try {
+      hydrateEmptyTable(engine, '550e8400-e29b-41d4-a716-446655440037');
+      engine.set_runtime_event_handler(handler);
+      engine.set_input_mode_measurement();
+      engine.handle_mouse_down_full(10, 20, false, true);
+      engine.handle_mouse_move(40, 20);
+      hydrateEmptyTable(engine, '550e8400-e29b-41d4-a716-446655440038');
+      engine.set_camera(0, 0, 1);
+      engine.handle_mouse_up(80, 20);
+      expect(handler).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'measurementComplete' }));
+      engine.handle_mouse_down_full(30, 20, false, true);
+      engine.handle_mouse_move(130, 20);
+      engine.handle_mouse_up(130, 20);
+      expect(handler).toHaveBeenCalledWith(expect.objectContaining({
+        type: 'measurementComplete', data: expect.objectContaining({ distance: 100, gridUnits: 2 }),
+      }));
+    } finally {
+      engine.free();
+    }
+  });
+
   it('reports ruler squares separately from feet on a five-foot grid', () => {
     const canvas = document.createElement('canvas');
     canvas.width = 200;

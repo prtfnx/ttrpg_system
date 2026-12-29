@@ -25,6 +25,10 @@ The local ruler reports fractional squares as world pixels divided by grid cell
 size. A 125-pixel line on a 50-pixel grid with five feet per cell spans 2.5
 squares or 12.5 feet. The results panel accepts measurements only for the
 active, rendered table and clears when the tool closes or the table changes.
+Switching tables keeps the ruler or drawing tool selected and discards the
+old table's ruler line, shape draft, wall endpoint and polygon vertices.
+Changing tools also discards drafts. Changing style with the same tool keeps
+the draft in progress.
 **Clear Measurement** removes the local ruler line and returns the toolbar to
 Select. Saved measurements on the table are independent of this control.
 

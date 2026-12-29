@@ -155,9 +155,30 @@ impl InputHandler {
         Self::default()
     }
 
+    /// Reapplying the same toolbar choice (e.g. a style change) keeps its draft.
+    pub fn set_toolbar_mode(&mut self, mode: InputMode) {
+        if self.input_mode != mode {
+            self.clear_measurement();
+            self.cancel_shape_creation();
+            self.cancel_wall_draw();
+            self.cancel_polygon();
+            self.input_mode = mode;
+        }
+    }
+
     /// Preserve tool preferences, but never carry a gesture or selection into another table.
     pub fn reset_for_table_switch(&mut self) {
         *self = Self {
+            input_mode: match self.input_mode {
+                InputMode::Measurement
+                | InputMode::CreateRectangle
+                | InputMode::CreateCircle
+                | InputMode::CreateLine
+                | InputMode::CreateText
+                | InputMode::DrawWall
+                | InputMode::CreatePolygon => self.input_mode,
+                _ => InputMode::None,
+            },
             tool_mode: self.tool_mode,
             alt_pressed: self.alt_pressed,
             fog_mode: self.fog_mode,
@@ -712,6 +733,50 @@ mod tests {
         h.add_to_selection("b".into());
         h.remove_from_selection("a");
         assert_eq!(h.selected_sprite_id.as_deref(), Some("b"));
+    }
+
+    #[test]
+    fn table_switch_keeps_the_tool_but_discards_the_draft() {
+        for mode in [
+            InputMode::Measurement,
+            InputMode::CreateRectangle,
+            InputMode::CreateCircle,
+            InputMode::CreateLine,
+            InputMode::CreateText,
+            InputMode::DrawWall,
+            InputMode::CreatePolygon,
+        ] {
+            let mut input = InputHandler::new();
+            input.set_toolbar_mode(mode);
+            input.start_measurement(Vec2::new(0.0, 0.0));
+            input.polygon_vertices.push(Vec2::new(0.0, 0.0));
+            input.reset_for_table_switch();
+            assert_eq!(input.input_mode, mode);
+            assert!(input.get_measurement_line().is_none());
+            assert!(input.polygon_vertices.is_empty());
+        }
+    }
+
+    #[test]
+    fn changing_tools_discards_geometry_but_reapplying_the_tool_keeps_it() {
+        let mut input = InputHandler::new();
+        input.set_toolbar_mode(InputMode::CreatePolygon);
+        input.polygon_vertices.push(Vec2::new(0.0, 0.0));
+        input.set_toolbar_mode(InputMode::CreatePolygon);
+        assert_eq!(input.polygon_vertices.len(), 1);
+        input.set_toolbar_mode(InputMode::Measurement);
+        assert!(input.polygon_vertices.is_empty());
+        input.start_measurement(Vec2::new(0.0, 0.0));
+        input.update_measurement(Vec2::new(10.0, 10.0));
+        input.end_measurement();
+        input.set_toolbar_mode(InputMode::CreateRectangle);
+        assert!(input.get_measurement_line().is_none());
+        input.start_shape_creation(Vec2::new(0.0, 0.0));
+        input.set_toolbar_mode(InputMode::DrawWall);
+        assert!(input.end_shape_creation().is_none());
+        input.wall_draw_start = Some(Vec2::new(0.0, 0.0));
+        input.set_toolbar_mode(InputMode::None);
+        assert!(input.wall_draw_start.is_none());
     }
 
     #[test]

@@ -389,8 +389,7 @@ impl RenderEngine {
     // Input mode control
     #[wasm_bindgen]
     pub fn set_input_mode_select(&mut self) {
-        self.input.clear_measurement();
-        self.input.input_mode = InputMode::None;
+        self.input.set_toolbar_mode(InputMode::None);
     }
 
     /// Set the active tool mode (select / move / align).
@@ -401,7 +400,7 @@ impl RenderEngine {
             "align" => crate::input::ToolMode::Align,
             _ => crate::input::ToolMode::Select,
         };
-        self.input.input_mode = InputMode::None;
+        self.input.set_toolbar_mode(InputMode::None);
     }
 
     /// Snap all currently selected sprites to the nearest grid cell corner.
@@ -432,31 +431,31 @@ impl RenderEngine {
     }
     #[wasm_bindgen]
     pub fn set_input_mode_measurement(&mut self) {
-        self.input.input_mode = InputMode::Measurement;
+        self.input.set_toolbar_mode(InputMode::Measurement);
     }
     #[wasm_bindgen]
     pub fn set_input_mode_create_rectangle(&mut self) {
-        self.input.input_mode = InputMode::CreateRectangle;
+        self.input.set_toolbar_mode(InputMode::CreateRectangle);
     }
     #[wasm_bindgen]
     pub fn set_input_mode_create_circle(&mut self) {
-        self.input.input_mode = InputMode::CreateCircle;
+        self.input.set_toolbar_mode(InputMode::CreateCircle);
     }
     #[wasm_bindgen]
     pub fn set_input_mode_create_line(&mut self) {
-        self.input.input_mode = InputMode::CreateLine;
+        self.input.set_toolbar_mode(InputMode::CreateLine);
     }
     #[wasm_bindgen]
     pub fn set_input_mode_create_text(&mut self) {
-        self.input.input_mode = InputMode::CreateText;
+        self.input.set_toolbar_mode(InputMode::CreateText);
     }
     #[wasm_bindgen]
     pub fn set_input_mode_draw_wall(&mut self) {
-        self.input.input_mode = InputMode::DrawWall;
+        self.input.set_toolbar_mode(InputMode::DrawWall);
     }
     #[wasm_bindgen]
     pub fn set_input_mode_create_polygon(&mut self) {
-        self.input.input_mode = InputMode::CreatePolygon;
+        self.input.set_toolbar_mode(InputMode::CreatePolygon);
     }
 
     // Actions system

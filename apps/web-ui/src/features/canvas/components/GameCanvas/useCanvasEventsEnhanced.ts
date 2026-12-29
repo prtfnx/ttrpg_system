@@ -166,7 +166,6 @@ export const useCanvasEventsEnhanced = ({
                 x: worldCoords[0],
                 y: worldCoords[1],
                 tableId,
-                preset: lightPlacementMode.preset,
               },
             })
           );

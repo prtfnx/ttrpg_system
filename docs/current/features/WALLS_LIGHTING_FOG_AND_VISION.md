@@ -152,6 +152,13 @@ fog data, entity vision fields, and light sprites. The browser store mirrors
 that state. `WasmRuntime` owns the one live `RenderEngine`, hydrates table
 state into it, and runs its animation frame loop.
 
+The lighting panel keeps the selected preset or move target until one valid
+primary click on the original table. The canvas checks the renderer's table
+before converting coordinates. Middle and right clicks pan the camera.
+Switching tables cancels placement, and removing a move target prevents a
+late move. A new light uses the same UUID in the store, renderer and sprite
+creation command so the server reply reconciles the preview.
+
 The frame path is:
 
 ```text

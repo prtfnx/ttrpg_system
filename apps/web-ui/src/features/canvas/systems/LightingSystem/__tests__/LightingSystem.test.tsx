@@ -84,14 +84,8 @@ describe('Lighting System', () => {
         await user.click(torchButton);
       });
       expect(screen.getByText((content) => content.includes('Placing: Torch'))).toBeInTheDocument();
-      const preset = {
-        name: 'Torch',
-        color: { r: 1.0, g: 0.6, b: 0.2, a: 1.0 },
-        radiusFt: 20,
-        intensity: 1.0
-      };
       const placementEvent = new CustomEvent('lightPlaced', {
-        detail: { x: 500, y: 300, preset }
+        detail: { tableId: 'test-table', x: 500, y: 300 }
       });
       await act(async () => {
         window.dispatchEvent(placementEvent);
@@ -141,12 +135,12 @@ describe('Lighting System', () => {
 
   describe('Test Scenario 2: Multiple Light Presets', () => {
     const presets = [
-      { name: 'Torch',    color: { r: 255, g: 140, b: 0 },   radiusFt: 20, expectedPx: 200, intensity: 1.0 },
-      { name: 'Candle',   color: { r: 255, g: 223, b: 0 },   radiusFt: 5,  expectedPx: 50,  intensity: 0.7 },
-      { name: 'Daylight', color: { r: 255, g: 255, b: 255 }, radiusFt: 60, expectedPx: 600, intensity: 1.2 },
-      { name: 'Moonlight',color: { r: 173, g: 216, b: 230 }, radiusFt: 40, expectedPx: 400, intensity: 0.5 },
-      { name: 'Fire',     color: { r: 255, g: 69,  b: 0 },   radiusFt: 20, expectedPx: 200, intensity: 0.9 },
-      { name: 'Magic',    color: { r: 138, g: 43,  b: 226 }, radiusFt: 30, expectedPx: 300, intensity: 0.8 },
+      { name: 'Torch', expectedPx: 200, intensity: 1.0 },
+      { name: 'Candle', expectedPx: 50, intensity: 0.7 },
+      { name: 'Daylight', expectedPx: 600, intensity: 1.0 },
+      { name: 'Moonlight', expectedPx: 400, intensity: 0.4 },
+      { name: 'Fire', expectedPx: 200, intensity: 0.9 },
+      { name: 'Magic', expectedPx: 300, intensity: 0.8 },
     ];
 
     presets.forEach(preset => {
@@ -156,19 +150,8 @@ describe('Lighting System', () => {
         // Click preset (use role-based query)
         const presetButton = screen.getByRole('button', { name: new RegExp(preset.name, 'i') });
         await user.click(presetButton);
-        // Simulate placement (include preset in detail)
         const placementEvent = new CustomEvent('lightPlaced', {
-          detail: { x: 400, y: 400, preset: {
-            name: preset.name,
-            color: {
-              r: preset.color.r / 255 || preset.color.r,
-              g: preset.color.g / 255 || preset.color.g,
-              b: preset.color.b / 255 || preset.color.b,
-              a: 1.0
-            },
-            radiusFt: preset.radiusFt,
-            intensity: preset.intensity
-          } }
+          detail: { tableId: 'test-table', x: 400, y: 400 }
         });
         window.dispatchEvent(placementEvent);
         // Verify properties
@@ -251,15 +234,8 @@ describe('Lighting System', () => {
       // Place a light first
       const torchButton = screen.getByRole('button', { name: /torch/i });
       await user.click(torchButton);
-      // Simulate lightPlaced event with preset
-      const preset = {
-        name: 'Torch',
-        color: { r: 255, g: 140, b: 0, a: 255 },
-        radius: 150,
-        intensity: 1.0
-      };
       const placementEvent = new CustomEvent('lightPlaced', {
-        detail: { x: 100, y: 100, preset }
+        detail: { tableId: 'test-table', x: 100, y: 100 }
       });
       window.dispatchEvent(placementEvent);
       await waitFor(() => {
@@ -301,15 +277,8 @@ describe('Lighting System', () => {
       // Place a light
       const torchButton = screen.getByRole('button', { name: /torch/i });
       await user.click(torchButton);
-      // Simulate lightPlaced event with preset (normalized color)
-      const preset = {
-        name: 'Torch',
-        color: { r: 1.0, g: 0.6, b: 0.2, a: 1.0 },
-        radius: 150,
-        intensity: 1.0
-      };
       window.dispatchEvent(new CustomEvent('lightPlaced', {
-        detail: { x: 100, y: 100, preset }
+        detail: { tableId: 'test-table', x: 100, y: 100 }
       }));
       await waitFor(() => {
         expect(mockEngine.add_light).toHaveBeenCalled();
@@ -338,15 +307,8 @@ describe('Lighting System', () => {
       // Place a light
       const torchButton = screen.getByRole('button', { name: /torch/i });
       await user.click(torchButton);
-      // Simulate lightPlaced event with preset
-      const preset = {
-        name: 'Torch',
-        color: { r: 255, g: 140, b: 0, a: 255 },
-        radius: 150,
-        intensity: 1.0
-      };
       window.dispatchEvent(new CustomEvent('lightPlaced', {
-        detail: { x: 100, y: 100, preset }
+        detail: { tableId: 'test-table', x: 100, y: 100 }
       }));
       await waitFor(() => {
         expect(mockEngine.add_light).toHaveBeenCalled();
@@ -381,15 +343,8 @@ describe('Lighting System', () => {
       // Place a light
       const torchButton = screen.getByRole('button', { name: /torch/i });
       await user.click(torchButton);
-      // Simulate lightPlaced event with preset (normalized color)
-      const preset = {
-        name: 'Torch',
-        color: { r: 1.0, g: 0.6, b: 0.2, a: 1.0 },
-        radius: 150,
-        intensity: 1.0
-      };
       window.dispatchEvent(new CustomEvent('lightPlaced', {
-        detail: { x: 100, y: 100, preset }
+        detail: { tableId: 'test-table', x: 100, y: 100 }
       }));
       await waitFor(() => {
         expect(mockEngine.add_light).toHaveBeenCalled();
@@ -410,15 +365,8 @@ describe('Lighting System', () => {
       // Place a light
       const torchButton = screen.getByRole('button', { name: /torch/i });
       await user.click(torchButton);
-      // Simulate lightPlaced event with preset (normalized color)
-      const preset = {
-        name: 'Torch',
-        color: { r: 1.0, g: 0.6, b: 0.2, a: 1.0 },
-        radius: 150,
-        intensity: 1.0
-      };
       window.dispatchEvent(new CustomEvent('lightPlaced', {
-        detail: { x: 100, y: 100, preset }
+        detail: { tableId: 'test-table', x: 100, y: 100 }
       }));
       await waitFor(() => {
         expect(mockEngine.add_light).toHaveBeenCalled();
@@ -518,12 +466,6 @@ describe('Lighting System', () => {
     it('should handle multiple lights efficiently', async () => {
       render(<LightingPanel />);
 
-      const preset = {
-        name: 'Torch',
-        color: { r: 1.0, g: 0.6, b: 0.2, a: 1.0 },
-        radiusFt: 20,
-        intensity: 1.0
-      };
 
       // Batch all 10 placements in a single act() to flush React state updates
       await act(async () => {
@@ -531,7 +473,7 @@ describe('Lighting System', () => {
           const torchButton = screen.getByRole('button', { name: /torch/i });
           fireEvent.click(torchButton);
           window.dispatchEvent(new CustomEvent('lightPlaced', {
-            detail: { x: 100 + i * 50, y: 100 + i * 50, preset }
+            detail: { tableId: 'test-table', x: 100 + i * 50, y: 100 + i * 50 }
           }));
         }
       });

@@ -1,6 +1,6 @@
 import { useGameStore } from '@/store';
 import type { Sprite } from '@/types';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { LightingPanel } from '../LightingPanel';
 
@@ -182,6 +182,43 @@ describe('LightingPanel', () => {
       expect(screen.getByText(/placing.*candle/i)).toBeInTheDocument();
     });
 
+    it('consumes only one valid click on the table where placement started', () => {
+      render(<LightingPanel />);
+      const place = (tableId: string, x = 10) => {
+        act(() => { window.dispatchEvent(new CustomEvent('lightPlaced', { detail: { tableId, x, y: 20 } })); });
+      };
+      fireEvent.click(screen.getByRole('button', { name: /torch/i }));
+      place('table-2');
+      place('table-1', NaN);
+      expect(protocolMock.createSprite).not.toHaveBeenCalled();
+      place('table-1');
+      place('table-1');
+      expect(protocolMock.createSprite).toHaveBeenCalledOnce();
+      fireEvent.click(screen.getByRole('button', { name: /candle/i }));
+      act(() => useGameStore.setState({ activeTableId: 'table-2' }));
+      expect(screen.queryByText(/placing/i)).toBeNull();
+      place('table-2');
+      expect(protocolMock.createSprite).toHaveBeenCalledOnce();
+    });
+
+    it('moves only the selected light and ignores placement after it is removed', () => {
+      useGameStore.setState({ sprites: [makeLight() as unknown as Sprite] });
+      render(<LightingPanel />);
+      const place = () => {
+        act(() => { window.dispatchEvent(new CustomEvent('lightPlaced', {
+          detail: { tableId: 'table-1', x: 11, y: 22 },
+        })); });
+      };
+      fireEvent.click(screen.getByRole('button', { name: 'Move Torch light' }));
+      place();
+      expect(protocolMock.moveSprite).toHaveBeenCalledExactlyOnceWith('torch_1', 11, 22, 'table-1');
+      fireEvent.click(screen.getByRole('button', { name: 'Move Torch light' }));
+      act(() => useGameStore.setState({ sprites: [] }));
+      place();
+      expect(protocolMock.moveSprite).toHaveBeenCalledOnce();
+      expect(protocolMock.createSprite).not.toHaveBeenCalled();
+    });
+
     it('calls protocol.createSprite when lightPlaced event fires', () => {
       const invalidated = vi.fn();
       window.addEventListener('table-preview-invalidated', invalidated, { once: true });
@@ -189,12 +226,12 @@ describe('LightingPanel', () => {
       fireEvent.click(screen.getByRole('button', { name: /torch/i }));
       window.dispatchEvent(new CustomEvent('lightPlaced', {
         detail: {
-          x: 300, y: 400,
-          preset: { name: 'Torch', radius: 150, intensity: 1.0, color: { r: 1, g: 0.6, b: 0.2, a: 1 } },
+          tableId: 'table-1', x: 300, y: 400,
         },
       }));
       expect(protocolMock.createSprite).toHaveBeenCalledOnce();
       const arg = protocolMock.createSprite.mock.calls[0][0];
+      expect(arg.sprite_id).toBe(useGameStore.getState().sprites[0].id);
       expect(arg.layer).toBe('light');
       expect(arg.texture_path).toBe('__LIGHT__');
       expect(arg.x).toBe(300);

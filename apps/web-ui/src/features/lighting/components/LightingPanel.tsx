@@ -13,7 +13,7 @@ import {
     Trash2,
     X,
 } from 'lucide-react';
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import styles from './LightingPanel.module.css';
 
 type LightSpritePayload = { id: string; x: number; y: number; scale_x: number; scale_y: number; rotation: number; texture_path: string; layer: string; table_id: string; metadata: string };
@@ -124,6 +124,9 @@ const LIGHT_PRESETS = [
   { name: 'Magic',    radiusFt: 30, intensity: 0.8, color: { r: 0.5, g: 0.2, b: 1.0, a: 1.0 }, Icon: Sparkles },
 ];
 
+type LightPreset = typeof LIGHT_PRESETS[number];
+type PendingPlacement = { tableId: string; preset: LightPreset; existingLightId?: string };
+
 export const LightingPanel: React.FC = () => {
   const engine = useRenderEngine();
   const { protocol } = useProtocol();
@@ -135,7 +138,21 @@ export const LightingPanel: React.FC = () => {
   const distanceUnit = useGameStore(s => s.distanceUnit);
 
   const [selectedLightId, setSelectedLightId] = useState<string | null>(null);
-  const [placementMode, setPlacementMode] = useState<typeof LIGHT_PRESETS[0] | null>(null);
+  const [placementName, setPlacementName] = useState<string | null>(null);
+  const pendingPlacement = useRef<PendingPlacement | null>(null);
+
+  useEffect(() => {
+    const unsubscribe = useGameStore.subscribe((state, previous) => {
+      if (state.activeTableId === previous.activeTableId) return;
+      pendingPlacement.current = null;
+      setPlacementName(null);
+      setSelectedLightId(null);
+    });
+    return () => {
+      unsubscribe();
+      if (pendingPlacement.current) window.dispatchEvent(new CustomEvent('cancelLightPlacement'));
+    };
+  }, []);
 
   // Derive lights directly from store  single source of truth
   const lights = useMemo(() => {
@@ -148,25 +165,32 @@ export const LightingPanel: React.FC = () => {
   // Handle light placed on canvas
   useEffect(() => {
     const handler = (e: Event) => {
-      const { x, y, preset } = (e as CustomEvent).detail;
-      if (!engine || !preset) return;
+      const placement = pendingPlacement.current;
+      const { tableId, x, y } = (e as CustomEvent).detail ?? {};
+      if (!engine || !placement || !activeTableId || placement.tableId !== activeTableId
+        || tableId !== activeTableId || tableId !== useGameStore.getState().activeTableId
+        || !Number.isFinite(x) || !Number.isFinite(y)) return;
 
-      if (preset.isMoving && preset.existingLightId) {
-        try { engine.update_light_position(preset.existingLightId, x, y); } catch {}
+      pendingPlacement.current = null;
+      setPlacementName(null);
+      const { preset, existingLightId } = placement;
+      if (existingLightId) {
+        if (!useGameStore.getState().sprites.some(sprite =>
+          sprite.id === existingLightId && sprite.tableId === tableId && sprite.layer === 'light')) return;
+        try { engine.update_light_position(existingLightId, x, y); } catch {}
         invalidateTablePreview(activeTableId);
-        protocol?.moveSprite(preset.existingLightId, x, y);
-        setPlacementMode(null);
+        protocol?.moveSprite(existingLightId, x, y, activeTableId);
         return;
       }
 
-      const lightId = `${preset.name}_${Date.now()}`;
+      const lightId = crypto.randomUUID();
       const converter = useGameStore.getState().getUnitConverter();
       const radiusPx = converter.toPixels(converter.fromFeet(preset.radiusFt));
       const newLight: Light = { id: lightId, x, y, presetName: preset.name, color: preset.color, intensity: preset.intensity, radius: radiusPx, isOn: true };
 
       // Add to WASM immediately
       try {
-        if (activeTableId && engine.add_light_for_table) {
+        if (engine.add_light_for_table) {
           engine.add_light_for_table(lightId, x, y, activeTableId);
         } else {
           engine.add_light(lightId, x, y);
@@ -179,18 +203,14 @@ export const LightingPanel: React.FC = () => {
 
       // Add to Zustand immediately so the panel reflects the optimistic entity.
       // Snapshot/event services remain the sole reconcilers for server-owned lights.
-      if (activeTableId) {
-        const spritePayload = lightToSprite(newLight, activeTableId);
-        const addSpriteArg: Sprite = { ...spritePayload, id: spritePayload.id, texture: '__LIGHT__', name: spritePayload.id, tableId: activeTableId, scale: { x: 1, y: 1 }, x: spritePayload.x, y: spritePayload.y, layer: spritePayload.layer, rotation: spritePayload.rotation };
-        useGameStore.getState().addSprite(addSpriteArg);
-      }
-
+      const spritePayload = lightToSprite(newLight, activeTableId);
+      const addSpriteArg: Sprite = {
+        ...spritePayload, texture: '__LIGHT__', name: spritePayload.id,
+        tableId: activeTableId, scale: { x: 1, y: 1 },
+      };
+      useGameStore.getState().addSprite(addSpriteArg);
       setSelectedLightId(lightId);
-      setPlacementMode(null);
-
-      if (protocol && activeTableId) {
-        protocol.createSprite(lightToSprite(newLight, activeTableId));
-      }
+      protocol?.createSprite({ ...spritePayload, sprite_id: lightId });
     };
 
     window.addEventListener('lightPlaced', handler);
@@ -229,15 +249,22 @@ export const LightingPanel: React.FC = () => {
     useGameStore.getState().updateSprite(lightId, { x: updated.x, y: updated.y, metadata: spriteData.metadata });
   };
 
-  const startPlacingLight = (preset: typeof LIGHT_PRESETS[0]) => {
-    setPlacementMode(preset);
+  const startPlacingLight = (preset: LightPreset, existingLightId?: string) => {
+    if (!activeTableId || activeTableId !== useGameStore.getState().activeTableId) return;
+    pendingPlacement.current = { tableId: activeTableId, preset, existingLightId };
+    setPlacementName(preset.name);
     window.dispatchEvent(new CustomEvent('startLightPlacement', { detail: { preset } }));
   };
 
   const startMovingLight = (light: Light) => {
-    const movePreset = { ...LIGHT_PRESETS[0], name: light.id, radius: light.radius, intensity: light.intensity, color: light.color, isMoving: true, existingLightId: light.id };
-    setPlacementMode(movePreset as typeof LIGHT_PRESETS[0] & { isMoving: boolean; existingLightId: string });
-    window.dispatchEvent(new CustomEvent('startLightPlacement', { detail: { preset: movePreset } }));
+    const preset = { ...LIGHT_PRESETS[0], name: light.id, radius: light.radius, intensity: light.intensity, color: light.color };
+    startPlacingLight(preset, light.id);
+  };
+
+  const cancelPlacement = () => {
+    pendingPlacement.current = null;
+    setPlacementName(null);
+    window.dispatchEvent(new CustomEvent('cancelLightPlacement'));
   };
 
   const toggleAllLights = () => {
@@ -273,10 +300,10 @@ export const LightingPanel: React.FC = () => {
         <h3>Lighting System</h3>
       </div>
 
-      {placementMode && (
+      {placementName && (
         <div className={styles['placement-indicator']}>
-          <span>Placing: {placementMode.name}</span>
-          <button className={styles['cancel-button']} aria-label="Cancel" onClick={() => { setPlacementMode(null); window.dispatchEvent(new CustomEvent('cancelLightPlacement')); }}>
+          <span>Placing: {placementName}</span>
+          <button className={styles['cancel-button']} aria-label="Cancel" onClick={cancelPlacement}>
             <X size={14} />
           </button>
         </div>

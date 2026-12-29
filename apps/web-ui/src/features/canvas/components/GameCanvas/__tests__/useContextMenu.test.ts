@@ -1,6 +1,7 @@
+import { useGameStore } from '@/store';
 import type { RenderEngine } from '@lib/wasm/runtime';
 import { act, renderHook } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useContextMenu, useLightPlacement } from '../useContextMenu';
 
 function harness(withEditor = true) {
@@ -135,6 +136,12 @@ describe('authoritative sprite context menu', () => {
 });
 
 describe('useLightPlacement', () => {
+  beforeEach(() => {
+    const { activeTableId } = useGameStore.getState();
+    useGameStore.setState({ activeTableId: 'a' });
+    return () => useGameStore.setState({ activeTableId });
+  });
+
   it('starts with no placement mode', () => {
     const canvasRef = { current: document.createElement('canvas') };
     const { result } = renderHook(() => useLightPlacement(canvasRef));
@@ -155,6 +162,10 @@ describe('useLightPlacement', () => {
     expect(result.current.lightPlacementMode?.active).toBe(true);
     expect(result.current.lightPlacementMode?.preset.name).toBe('torch');
     expect(canvas.style.cursor).toBe('crosshair');
+    expect(result.current.lightPlacementMode?.tableId).toBe('a');
+    act(() => useGameStore.setState({ activeTableId: 'b' }));
+    expect(result.current.lightPlacementMode).toBeNull();
+    expect(canvas.style.cursor).toBe('grab');
   });
 
   it('cancels placement mode on cancelLightPlacement event', () => {

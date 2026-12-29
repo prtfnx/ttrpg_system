@@ -23,6 +23,8 @@ function makeEngine(overrides: Record<string, unknown> = {}) {
     get_selected_walls: vi.fn().mockReturnValue([]),
     can_undo: vi.fn().mockReturnValue(false),
     can_redo: vi.fn().mockReturnValue(false),
+    start_camera_pan: vi.fn(),
+    get_active_table_id: vi.fn(() => 'table'),
     handle_mouse_down_full: vi.fn(),
     handle_mouse_move: vi.fn(),
     handle_mouse_up: vi.fn(),
@@ -203,6 +205,12 @@ describe('confirmed default sprite commands', () => {
 });
 
 describe('mouse event handlers', () => {
+  beforeEach(() => {
+    const { activeTableId } = useGameStore.getState();
+    useGameStore.setState({ activeTableId: 'table' });
+    return () => useGameStore.setState({ activeTableId });
+  });
+
   it('stableMouseDown calls engine.handle_mouse_down_full', () => {
     const props = defaultProps();
     const { result } = renderHook(() => useCanvasEventsEnhanced(props));
@@ -218,7 +226,7 @@ describe('mouse event handlers', () => {
   it('stableMouseDown in light placement mode dispatches lightPlaced event', () => {
     const setLightPlacementMode = vi.fn();
     const props = defaultProps({
-      lightPlacementMode: { active: true, preset: { name: 'torch' } },
+      lightPlacementMode: { active: true, tableId: 'table', preset: { name: 'torch' } },
       setLightPlacementMode,
     });
 
@@ -232,10 +240,27 @@ describe('mouse event handlers', () => {
 
     act(() => result.current.stableMouseDown(event));
 
-    expect(eventSpy).toHaveBeenCalled();
+    expect(eventSpy).toHaveBeenCalledWith(expect.objectContaining({
+      detail: expect.objectContaining({ tableId: 'table', x: 50, y: 80 }),
+    }));
     expect(setLightPlacementMode).toHaveBeenCalledWith(null);
-
     window.removeEventListener('lightPlaced', eventSpy);
+  });
+
+  it('keeps pan buttons and stale tables from placing lights', () => {
+    const props = defaultProps({ lightPlacementMode: { active: true, tableId: 'table', preset: { name: 'torch' } } });
+    const { result } = renderHook(() => useCanvasEventsEnhanced(props));
+    for (const button of [1, 2]) {
+      act(() => result.current.stableMouseDown(new MouseEvent('mousedown', { button })));
+    }
+    expect(props.engine.start_camera_pan).toHaveBeenCalledTimes(2);
+    props.engine.get_active_table_id.mockReturnValue('previous');
+    act(() => result.current.stableMouseDown(new MouseEvent('mousedown')));
+    props.engine.get_active_table_id.mockReturnValue('table');
+    useGameStore.setState({ activeTableId: 'next' });
+    act(() => result.current.stableMouseDown(new MouseEvent('mousedown')));
+    expect(props.engine.screen_to_world).not.toHaveBeenCalled();
+    expect(props.setLightPlacementMode).not.toHaveBeenCalled();
   });
 
   it('stableMouseMove calls engine.handle_mouse_move', () => {

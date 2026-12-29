@@ -1,6 +1,7 @@
 /**
  * Context menu and light placement state management
  */
+import { useGameStore } from '@/store';
 import type { WebClientProtocol } from '@lib/websocket';
 import type { RenderEngine } from '@lib/wasm/runtime';
 import type { PaintInteractionController } from '@features/painting/controller/PaintInteractionController';
@@ -26,6 +27,7 @@ interface LightPreset {
 }
 
 interface LightPlacementMode {
+  tableId: string;
   active: boolean;
   preset: LightPreset;
 }
@@ -112,11 +114,10 @@ export const useLightPlacement = (canvasRef: RefObject<HTMLCanvasElement>) => {
   // Listen for light placement events from LightingPanel
   useEffect(() => {
     const handleStartPlacement = (e: Event) => {
-      const customEvent = e as CustomEvent;
-      setLightPlacementMode({
-        active: true,
-        preset: customEvent.detail.preset,
-      });
+      const tableId = useGameStore.getState().activeTableId;
+      const { preset } = (e as CustomEvent).detail;
+      if (!tableId || !preset) return;
+      setLightPlacementMode({ active: true, tableId, preset });
       // Change cursor to indicate placement mode
       const canvas = canvasRef.current;
       if (canvas) {
@@ -132,10 +133,14 @@ export const useLightPlacement = (canvasRef: RefObject<HTMLCanvasElement>) => {
       }
     };
 
+    const unsubscribe = useGameStore.subscribe((state, previous) => {
+      if (state.activeTableId !== previous.activeTableId) handleCancelPlacement();
+    });
     window.addEventListener('startLightPlacement', handleStartPlacement);
     window.addEventListener('cancelLightPlacement', handleCancelPlacement);
 
     return () => {
+      unsubscribe();
       window.removeEventListener('startLightPlacement', handleStartPlacement);
       window.removeEventListener('cancelLightPlacement', handleCancelPlacement);
     };

@@ -25,6 +25,7 @@ export interface CanvasEventsEnhanced {
 }
 
 interface LightPlacementMode {
+  tableId: string;
   active: boolean;
   preset: Record<string, unknown>;
 }
@@ -153,15 +154,18 @@ export const useCanvasEventsEnhanced = ({
       const renderManager = rustRenderManagerRef.current;
       if (!canvas) return;
 
-      if (lightPlacementMode?.active && renderManager) {
+      if (lightPlacementMode?.active && renderManager && e.button === 0) {
+        const { tableId } = lightPlacementMode;
+        if (tableId !== useGameStore.getState().activeTableId || tableId !== renderManager.get_active_table_id()) return;
         const { x, y } = getRelativeCoords(e, canvas);
         const worldCoords = renderManager.screen_to_world(x, y);
-        if (worldCoords && worldCoords.length === 2) {
+        if (worldCoords?.length === 2 && worldCoords.every(Number.isFinite)) {
           window.dispatchEvent(
             new CustomEvent('lightPlaced', {
               detail: {
                 x: worldCoords[0],
                 y: worldCoords[1],
+                tableId,
                 preset: lightPlacementMode.preset,
               },
             })

@@ -53,6 +53,8 @@ pub enum ResizeHandle {
 #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
 pub struct InputHandler {
     pub input_mode: InputMode,
+    // A temporary camera pan overrides input_mode until the mouse is released.
+    toolbar_mode: InputMode,
     pub tool_mode: ToolMode, // Current toolbar tool
     pub alt_pressed: bool,   // Alt key held — disables grid snap
     pub last_mouse_screen: Vec2,
@@ -114,6 +116,7 @@ impl Default for InputHandler {
     fn default() -> Self {
         Self {
             input_mode: InputMode::None,
+            toolbar_mode: InputMode::None,
             tool_mode: ToolMode::Select,
             alt_pressed: false,
             last_mouse_screen: Vec2::new(0.0, 0.0),
@@ -157,7 +160,8 @@ impl InputHandler {
 
     /// Reapplying the same toolbar choice (e.g. a style change) keeps its draft.
     pub fn set_toolbar_mode(&mut self, mode: InputMode) {
-        if self.input_mode != mode {
+        if self.input_mode != mode || self.toolbar_mode != mode {
+            self.toolbar_mode = mode;
             self.clear_measurement();
             self.cancel_shape_creation();
             self.cancel_wall_draw();
@@ -166,19 +170,24 @@ impl InputHandler {
         }
     }
 
+    pub fn start_camera_pan(&mut self) {
+        // A drag cannot continue across a pan. Multi-click wall and polygon
+        // drafts, and a completed ruler line, remain in world coordinates.
+        self.measurement_start = None;
+        self.measurement_current = None;
+        self.cancel_shape_creation();
+        self.input_mode = InputMode::CameraPan;
+    }
+
+    pub fn end_camera_pan(&mut self) {
+        self.input_mode = self.toolbar_mode;
+    }
+
     /// Preserve tool preferences, but never carry a gesture or selection into another table.
     pub fn reset_for_table_switch(&mut self) {
         *self = Self {
-            input_mode: match self.input_mode {
-                InputMode::Measurement
-                | InputMode::CreateRectangle
-                | InputMode::CreateCircle
-                | InputMode::CreateLine
-                | InputMode::CreateText
-                | InputMode::DrawWall
-                | InputMode::CreatePolygon => self.input_mode,
-                _ => InputMode::None,
-            },
+            input_mode: self.toolbar_mode,
+            toolbar_mode: self.toolbar_mode,
             tool_mode: self.tool_mode,
             alt_pressed: self.alt_pressed,
             fog_mode: self.fog_mode,
@@ -733,6 +742,22 @@ mod tests {
         h.add_to_selection("b".into());
         h.remove_from_selection("a");
         assert_eq!(h.selected_sprite_id.as_deref(), Some("b"));
+    }
+
+    #[test]
+    fn pan_preserves_a_polygon_until_the_table_changes() {
+        let mut input = InputHandler::new();
+        input.set_toolbar_mode(InputMode::CreatePolygon);
+        input.polygon_vertices.push(Vec2::new(1.0, 2.0));
+        input.start_camera_pan();
+        input.end_camera_pan();
+        assert_eq!(input.input_mode, InputMode::CreatePolygon);
+        assert_eq!(input.polygon_vertices.len(), 1);
+
+        input.start_camera_pan();
+        input.reset_for_table_switch();
+        assert_eq!(input.input_mode, InputMode::CreatePolygon);
+        assert!(input.polygon_vertices.is_empty());
     }
 
     #[test]

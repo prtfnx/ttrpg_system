@@ -98,7 +98,7 @@ impl EventSystem {
                 MouseEventResult::Handled
             }
             InputMode::CameraPan => {
-                input.input_mode = InputMode::None;
+                input.end_camera_pan();
                 MouseEventResult::Handled
             }
             InputMode::SpriteMove | InputMode::SpriteResize(_) | InputMode::SpriteRotate => {

@@ -81,7 +81,7 @@ impl RenderEngine {
     #[wasm_bindgen]
     pub fn start_camera_pan(&mut self, screen_x: f32, screen_y: f32) {
         self.input.last_mouse_screen = Vec2::new(screen_x, screen_y);
-        self.input.input_mode = InputMode::CameraPan;
+        self.input.start_camera_pan();
     }
 
     fn handle_mouse_down_internal(

@@ -29,6 +29,9 @@ Switching tables keeps the ruler or drawing tool selected and discards the
 old table's ruler line, shape draft, wall endpoint and polygon vertices.
 Changing tools also discards drafts. Changing style with the same tool keeps
 the draft in progress.
+Panning with the middle or right mouse button resumes the selected tool on
+release. A pan cancels an unfinished ruler or shape drag and keeps a completed
+ruler line, wall start point or polygon vertices on the same table.
 **Clear Measurement** removes the local ruler line and returns the toolbar to
 Select. Saved measurements on the table are independent of this control.
 

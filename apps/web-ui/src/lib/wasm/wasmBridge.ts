@@ -224,17 +224,20 @@ class WasmBridgeService {
 
   private onWallMoved = ({ tableId, wallId, x1, y1, x2, y2 }: WasmEventMap['wasm-wall-moved']) => {
     const protocol = this.protocol;
-    if (!protocol || !wallId || !tableId || tableId !== useGameStore.getState().activeTableId) return;
-    const updates = { x1, y1, x2, y2 };
+    if (!wallId || !tableId || tableId !== useGameStore.getState().activeTableId) return;
 
-    // Rust emits this synchronously while handle_mouse_up still owns a
-    // mutable RenderEngine borrow. The store action forwards to update_wall,
-    // so defer it until wasm-bindgen has released the original borrow.
+    // Rust has already moved the preview. Wait for its mutable borrow to end
+    // before sending the command or restoring the last visible endpoints.
     queueMicrotask(() => {
       const state = useGameStore.getState();
       if (this.protocol !== protocol || state.activeTableId !== tableId) return;
-      state.updateWall(wallId, updates);
-      protocol.updateWall(wallId, updates);
+      const wall = state.walls.find(row => row.wall_id === wallId && row.table_id === tableId);
+      if (!wall) return;
+      if ([x1, y1, x2, y2].every(Number.isFinite) && protocol?.updateWall(wallId, { x1, y1, x2, y2 })) {
+        // WallCommandSync needs the original store row to roll back a rejection.
+        return;
+      }
+      state.updateWall(wallId, { x1: wall.x1, y1: wall.y1, x2: wall.x2, y2: wall.y2 });
     });
   };
 

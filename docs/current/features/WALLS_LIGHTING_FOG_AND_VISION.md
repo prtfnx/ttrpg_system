@@ -291,9 +291,11 @@ fingerprinting complete segment buffers in TypeScript.
 An exported `RenderEngine` method taking `&mut self` owns wasm-bindgen's mutable
 borrow until it returns to JavaScript. Runtime callbacks invoked from inside
 that method must not synchronously call another exported method on the same
-engine. Completed wall drags therefore defer the store update and network send
-to a microtask. The store may then forward the authoritative endpoints to
-`update_wall()` after `handle_mouse_up()` has released its borrow.
+engine. Completed wall drags therefore defer submission to a microtask.
+The protocol stages the preview against the previous store row so a rejected
+command can restore it. If the command cannot be queued, the bridge restores
+the stored endpoints in the renderer after `handle_mouse_up()` returns.
+A wall removed before submission stays removed.
 
 ## Tests to run
 

@@ -276,6 +276,9 @@ Default sprite selection also supports Ctrl/Cmd+C/X/V/D through the shared
 confirmed command owner. Copy includes the full sprite group. Plus/minus keys
 uniformly scale it around its center; arrows retain grid-cell nudging. Context-menu
 resize, rotation and layer edits persist and broadcast through the same history.
+Right-click actions require the renderer and active table to agree. Switching
+tables closes the menu and invalidates its commands. Combat membership actions
+are available only on the encounter table.
 Paste uses a ten-unit offset and retains source layers. Missing connections never
 fall back to local-only copies or edits. Single combat-token arrows retain combat
 movement; combat tokens cannot use editor group mutation. Wall commands are separate.

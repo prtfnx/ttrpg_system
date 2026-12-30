@@ -7,7 +7,8 @@ import type { RenderEngine } from '@lib/wasm/runtime';
 import type { PaintInteractionController } from '@features/painting/controller/PaintInteractionController';
 import { useCallback, useEffect, useState, type RefObject } from 'react';
 
-interface ContextMenuState {
+export interface ContextMenuState {
+  tableId: string | null;
   visible: boolean;
   x: number;
   y: number;
@@ -39,7 +40,7 @@ interface UseContextMenuProps {
   editor?: Pick<PaintInteractionController, 'getState' | 'subscribe' | 'selectionCommand' | 'spriteSelectionCommand' | 'pasteSelection' | 'editSprites'> | null;
 }
 
-const CLOSED_MENU: ContextMenuState = { visible: false, x: 0, y: 0, showLayerSubmenu: false };
+const CLOSED_MENU: ContextMenuState = { tableId: null, visible: false, x: 0, y: 0, showLayerSubmenu: false };
 
 /** Renderer input identifies a target; the shared owner confirms every durable edit. */
 export const useContextMenu = ({ rustRenderManagerRef, editor }: UseContextMenuProps) => {
@@ -51,10 +52,16 @@ export const useContextMenu = ({ rustRenderManagerRef, editor }: UseContextMenuP
     return editor?.subscribe(state => setCanPaste(state.canPaste === true && !state.commandPending));
   }, [editor]);
 
+  const isMenuCurrent = useCallback(() => {
+    const { visible, tableId } = contextMenu;
+    return visible && tableId !== null && tableId === useGameStore.getState().activeTableId
+      && tableId === rustRenderManagerRef.current?.get_active_table_id();
+  }, [contextMenu, rustRenderManagerRef]);
+
   const handleContextMenuAction = useCallback((action: string) => {
     const engine = rustRenderManagerRef.current;
     const { spriteId } = contextMenu;
-    if (editor && engine) {
+    if (editor && engine && isMenuCurrent()) {
       switch (action) {
         case 'copy':
         case 'delete': {
@@ -91,21 +98,27 @@ export const useContextMenu = ({ rustRenderManagerRef, editor }: UseContextMenuP
       }
     }
     if (action !== 'show_layer_submenu') setContextMenu(CLOSED_MENU);
-  }, [contextMenu, editor, rustRenderManagerRef]);
+  }, [contextMenu, editor, isMenuCurrent, rustRenderManagerRef]);
 
   const handleMoveToLayer = useCallback((layer: string) => {
-    if (contextMenu.spriteId && rustRenderManagerRef.current) editor?.editSprites([contextMenu.spriteId], { layer });
+    if (contextMenu.spriteId && isMenuCurrent()) editor?.editSprites([contextMenu.spriteId], { layer });
     setContextMenu(CLOSED_MENU);
-  }, [contextMenu.spriteId, editor, rustRenderManagerRef]);
+  }, [contextMenu.spriteId, editor, isMenuCurrent]);
 
   useEffect(() => {
     if (!contextMenu.visible) return;
     const close = () => setContextMenu(CLOSED_MENU);
     document.addEventListener('click', close);
-    return () => document.removeEventListener('click', close);
+    const unsubscribe = useGameStore.subscribe((state, previous) => {
+      if (state.activeTableId !== previous.activeTableId) close();
+    });
+    return () => {
+      unsubscribe();
+      document.removeEventListener('click', close);
+    };
   }, [contextMenu.visible]);
 
-  return { contextMenu, setContextMenu, canPaste, handleContextMenuAction, handleMoveToLayer };
+  return { contextMenu, setContextMenu, isMenuCurrent, canPaste, handleContextMenuAction, handleMoveToLayer };
 };
 
 export const useLightPlacement = (canvasRef: RefObject<HTMLCanvasElement>) => {

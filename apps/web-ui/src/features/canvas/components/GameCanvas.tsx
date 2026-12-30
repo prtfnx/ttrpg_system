@@ -136,26 +136,24 @@ export const GameCanvas: React.FC = () => {
 
   // Context menu logic
   const combatants = useCombatStore((s) => s.combat?.combatants ?? EMPTY_COMBATANTS);
+  const combatTableId = useCombatStore(s => s.combat?.table_id);
   const isFight = useGameModeStore((s) => s.isFight);
   const sessionRole = useGameStore((s) => s.sessionRole);
-  const inCombat = (entityId: string) => combatants.some((c) => c.entity_id === entityId);
-
-  const addToCombat = (entityId: string) => {
-    addCombatant({ entity_id: entityId });
-  };
-
-  const removeFromCombat = (entityId: string) => {
-    const combatant = combatants.find((c) => c.entity_id === entityId);
-    if (!combatant) return;
-    removeCombatant(combatant.combatant_id);
-  };
-
-  const { contextMenu, setContextMenu, canPaste, handleContextMenuAction, handleMoveToLayer } = useContextMenu({
+  const { contextMenu, setContextMenu, isMenuCurrent, canPaste, handleContextMenuAction, handleMoveToLayer } = useContextMenu({
     canvasRef: canvasRef as React.RefObject<HTMLCanvasElement>,
     rustRenderManagerRef,
     protocol,
     editor: paintInteraction,
   });
+
+  const menuCombatant = combatants.find(member => member.entity_id === contextMenu.spriteId);
+  const handleCombatMembership = () => {
+    setContextMenu(previous => ({ ...previous, visible: false }));
+    const { spriteId, tableId } = contextMenu;
+    if (!spriteId || !isMenuCurrent() || useCombatStore.getState().combat?.table_id !== tableId) return;
+    if (menuCombatant) removeCombatant(menuCombatant.combatant_id);
+    else addCombatant({ entity_id: spriteId });
+  };
 
   // Light placement logic
   const { lightPlacementMode, setLightPlacementMode } = useLightPlacement(canvasRef as React.RefObject<HTMLCanvasElement>);
@@ -871,7 +869,7 @@ export const GameCanvas: React.FC = () => {
         />
 
         {/* Context Menu */}
-        {contextMenu.visible && (
+        {contextMenu.visible && contextMenu.tableId === activeTableId && (
           <div
             className={styles.contextMenu}
             style={{ left: contextMenu.x, top: contextMenu.y }}
@@ -967,26 +965,15 @@ export const GameCanvas: React.FC = () => {
                   Delete Sprite
                 </button>
                 {/* Combat context menu items — DM only, fight mode */}
-                {isDM(sessionRole) && isFight && contextMenu.spriteId && (
-                  inCombat(contextMenu.spriteId) ? (
-                    <button
-                      type="button"
-                      role="menuitem"
-                      className={styles.contextMenuItem}
-                      onClick={() => { removeFromCombat(contextMenu.spriteId!); setContextMenu((p) => ({ ...p, visible: false })); }}
-                    >
-                      Remove from Combat
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      role="menuitem"
-                      className={styles.contextMenuItem}
-                      onClick={() => { addToCombat(contextMenu.spriteId!); setContextMenu((p) => ({ ...p, visible: false })); }}
-                    >
-                      Add to Combat
-                    </button>
-                  )
+                {isDM(sessionRole) && isFight && combatTableId === activeTableId && contextMenu.spriteId && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className={styles.contextMenuItem}
+                    onClick={handleCombatMembership}
+                  >
+                    {menuCombatant ? 'Remove from Combat' : 'Add to Combat'}
+                  </button>
                 )}
               </>
             ) : (

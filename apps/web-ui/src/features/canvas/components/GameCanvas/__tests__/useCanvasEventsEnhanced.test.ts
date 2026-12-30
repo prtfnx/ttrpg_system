@@ -294,6 +294,19 @@ describe('mouse event handlers', () => {
     expect(props.engine.handle_wheel).toHaveBeenCalled();
   });
 
+  it('ignores a context click that crosses tables or targets an old renderer', () => {
+    const props = defaultProps();
+    const { result } = renderHook(() => useCanvasEventsEnhanced(props));
+    act(() => result.current.stableMouseDown(new MouseEvent('mousedown', { button: 2 })));
+    useGameStore.setState({ activeTableId: 'next' });
+    props.engine.get_active_table_id.mockReturnValue('next');
+    act(() => result.current.stableRightClick(new MouseEvent('contextmenu')));
+    props.engine.get_active_table_id.mockReturnValue('table');
+    act(() => result.current.stableRightClick(new MouseEvent('contextmenu')));
+    expect(props.engine.handle_right_click).not.toHaveBeenCalled();
+    expect(props.setContextMenu).not.toHaveBeenCalled();
+  });
+
   it('stableRightClick sets context menu visible with clicked sprite', () => {
     const setContextMenu = vi.fn();
     const props = defaultProps({ setContextMenu });
@@ -305,7 +318,7 @@ describe('mouse event handlers', () => {
 
     expect(setContextMenu).toHaveBeenCalled();
     const callArg = (setContextMenu.mock.calls[0][0] as (prev: object) => object)({});
-    expect((callArg as { visible: boolean }).visible).toBe(true);
+    expect(callArg).toMatchObject({ visible: true, tableId: 'table' });
     expect((callArg as { spriteId: string }).spriteId).toBe('sprite-99');
   });
 });

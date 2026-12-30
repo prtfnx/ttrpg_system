@@ -11,6 +11,7 @@ import { type RefObject, useCallback, useEffect, useRef } from 'react';
 import { useGameStore } from '@/store';
 import { inputManager } from '../../services/InputManager';
 import { getRelativeCoords } from './canvasUtils';
+import type { ContextMenuState } from './useContextMenu';
 
 export interface CanvasEventsEnhanced {
   stableMouseDown: (event: MouseEvent) => void;
@@ -28,14 +29,6 @@ interface LightPlacementMode {
   tableId: string;
   active: boolean;
   preset: Record<string, unknown>;
-}
-
-interface ContextMenuState {
-  visible: boolean;
-  x: number;
-  y: number;
-  spriteId?: string;
-  showLayerSubmenu?: boolean;
 }
 
 export interface UseCanvasEventsEnhancedProps {
@@ -62,7 +55,7 @@ export const useCanvasEventsEnhanced = ({
 }: UseCanvasEventsEnhancedProps): CanvasEventsEnhanced => {
   const selectedSpriteIdsRef = useRef<string[]>([]);
   // Tracks where right-mousedown started (for drag detection to suppress context menu)
-  const rightDownPosRef = useRef<{ x: number; y: number } | null>(null);
+  const rightDownPosRef = useRef<{ x: number; y: number; tableId: string | undefined } | null>(null);
 
   const updateInputContext = useCallback(() => {
     const engine = rustRenderManagerRef.current;
@@ -184,7 +177,7 @@ export const useCanvasEventsEnhanced = ({
             renderManager.start_camera_pan(x, y);
           }
           if (e.button === 2) {
-            rightDownPosRef.current = { x: e.clientX, y: e.clientY };
+            rightDownPosRef.current = { x: e.clientX, y: e.clientY, tableId: renderManager.get_active_table_id() };
           }
           canvas.style.cursor = 'grabbing';
           return;
@@ -251,19 +244,20 @@ export const useCanvasEventsEnhanced = ({
 
       e.preventDefault();
 
+      const tableId = useGameStore.getState().activeTableId;
+      const down = rightDownPosRef.current;
+      rightDownPosRef.current = null;
+      if (!tableId || tableId !== renderManager.get_active_table_id() || (down && down.tableId !== tableId)) return;
+
       // Suppress context menu if right button was dragged significantly
-      if (rightDownPosRef.current) {
-        const dx = e.clientX - rightDownPosRef.current.x;
-        const dy = e.clientY - rightDownPosRef.current.y;
-        rightDownPosRef.current = null;
-        if (Math.hypot(dx, dy) > 5) return;
-      }
+      if (down && Math.hypot(e.clientX - down.x, e.clientY - down.y) > 5) return;
 
       const { x, y } = getRelativeCoords(e, canvas);
       const clickedSpriteId = renderManager.handle_right_click(x, y);
       
       setContextMenu(prev => ({
         ...prev,
+        tableId,
         visible: true,
         x: e.clientX,
         y: e.clientY,

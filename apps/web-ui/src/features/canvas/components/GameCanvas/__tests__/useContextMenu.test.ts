@@ -6,6 +6,7 @@ import { useContextMenu, useLightPlacement } from '../useContextMenu';
 
 function harness(withEditor = true) {
   const engine = {
+    get_active_table_id: vi.fn(() => 'a'),
     get_selected_sprites: vi.fn(() => ['sprite', 'second']),
     remove_sprite: vi.fn(), copy_sprite: vi.fn(), paste_sprite: vi.fn(),
     resize_sprite: vi.fn(), rotate_sprite: vi.fn(), move_sprite_to_layer: vi.fn(),
@@ -25,13 +26,43 @@ function harness(withEditor = true) {
     protocol: null,
     editor: withEditor ? editor as unknown as NonNullable<Parameters<typeof useContextMenu>[0]['editor']> : null,
   }));
-  const open = (spriteId = 'sprite') => act(() => result.result.current.setContextMenu({ visible: true, x: 10, y: 20, spriteId }));
+  const open = (spriteId = 'sprite') => act(() => result.result.current.setContextMenu({ tableId: 'a', visible: true, x: 10, y: 20, spriteId }));
   return { ...result, engine, editor, open };
 }
 
 afterEach(() => vi.restoreAllMocks());
 
 describe('authoritative sprite context menu', () => {
+  beforeEach(() => {
+    const { activeTableId } = useGameStore.getState();
+    useGameStore.setState({ activeTableId: 'a' });
+    return () => useGameStore.setState({ activeTableId });
+  });
+
+  it('closes on table changes and rejects callbacks captured on the old table', () => {
+    const h = harness();
+    h.open();
+    const oldMenu = h.result.current;
+    act(() => useGameStore.setState({ activeTableId: 'b' }));
+    expect(h.result.current.contextMenu.visible).toBe(false);
+    h.engine.get_active_table_id.mockReturnValue('b');
+    act(() => {
+      oldMenu.handleContextMenuAction('delete');
+      oldMenu.handleMoveToLayer('map');
+    });
+    expect(h.editor.spriteSelectionCommand).not.toHaveBeenCalled();
+    expect(h.editor.editSprites).not.toHaveBeenCalled();
+  });
+
+  it('ignores an open menu when the renderer changes tables first', () => {
+    const h = harness();
+    h.open();
+    h.engine.get_active_table_id.mockReturnValue('b');
+    act(() => h.result.current.handleContextMenuAction('paste'));
+    expect(h.editor.pasteSelection).not.toHaveBeenCalled();
+  });
+
+
   it('starts closed and closes on outside click', () => {
     const h = harness();
     expect(h.result.current.contextMenu.visible).toBe(false);
@@ -80,6 +111,7 @@ describe('authoritative sprite context menu', () => {
     const listener = h.editor.subscribe.mock.calls[0][0];
     act(() => listener({ canPaste: true, commandPending: false }));
     expect(h.result.current.canPaste).toBe(true);
+    h.open();
     act(() => h.result.current.handleContextMenuAction('paste'));
     expect(h.editor.pasteSelection).toHaveBeenCalledOnce();
     expect(h.engine.paste_sprite).not.toHaveBeenCalled();

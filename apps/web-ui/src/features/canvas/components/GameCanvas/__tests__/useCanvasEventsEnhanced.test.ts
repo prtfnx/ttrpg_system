@@ -344,12 +344,65 @@ describe('focus/blur handlers', () => {
 });
 
 describe('stableKeyDown', () => {
+  beforeEach(() => {
+    const previous = useGameStore.getState();
+    useGameStore.setState({
+      activeTableId: 'table', sessionRole: 'owner', gridCellPx: 50,
+      walls: [{ wall_id: 'wall', table_id: 'table', x1: 2, y1: 4, x2: 6, y2: 8 }] as typeof previous.walls,
+      layerVisibility: { ...previous.layerVisibility, obstacles: true },
+    });
+    return () => useGameStore.setState(previous);
+  });
+
+  it('submits wall nudges and deletion without changing the confirmed row or renderer first', () => {
+    const protocol = { updateWall: vi.fn(), removeWall: vi.fn() };
+    const props = defaultProps({ protocol });
+    props.engine.get_selected_walls.mockReturnValue(['wall']);
+    renderHook(() => useCanvasEventsEnhanced(props));
+    const invoke = (name: string) => {
+      const listener = vi.mocked(inputManager.onAction).mock.calls.find(([action]) => action === name)![1];
+      act(() => listener(new KeyboardEvent('keydown')));
+    };
+    invoke('move_right');
+    invoke('delete_selected');
+    expect(protocol.updateWall).toHaveBeenCalledExactlyOnceWith('wall', { x1: 52, y1: 4, x2: 56, y2: 8 });
+    expect(protocol.removeWall).toHaveBeenCalledExactlyOnceWith('wall');
+    expect(props.engine.translate_selected_walls).not.toHaveBeenCalled();
+    expect(props.engine.remove_selected_walls).not.toHaveBeenCalled();
+    expect(useGameStore.getState().walls[0]).toMatchObject({ wall_id: 'wall', x1: 2, x2: 6 });
+  });
+
+  it.each(['Backspace', 'Delete'])('limits %s on hovered walls to the current canvas', key => {
+    const protocol = { removeWall: vi.fn() };
+    const props = defaultProps({ protocol, hoveredWallRef: { current: 'wall' } });
+    const { result } = renderHook(() => useCanvasEventsEnhanced(props));
+    const press = (target: HTMLElement, handled = false) => {
+      const event = new KeyboardEvent('keydown', { key, cancelable: true });
+      if (handled) event.preventDefault();
+      target.addEventListener('keydown', result.current.stableKeyDown, { once: true });
+      act(() => { target.dispatchEvent(event); });
+      return event;
+    };
+    press(document.createElement('input'));
+    press(props.canvas, true);
+    props.engine.get_selected_sprites.mockReturnValue(['sprite']);
+    press(props.canvas);
+    props.engine.get_selected_sprites.mockReturnValue([]);
+    props.engine.get_active_table_id.mockReturnValue('other');
+    press(props.canvas);
+    expect(protocol.removeWall).not.toHaveBeenCalled();
+    props.engine.get_active_table_id.mockReturnValue('table');
+    expect(press(props.canvas).defaultPrevented).toBe(true);
+    expect(protocol.removeWall).toHaveBeenCalledExactlyOnceWith('wall');
+  });
+
+
   it('delegates to inputManager.handleKeyDown', () => {
     const props = defaultProps();
     const { result } = renderHook(() => useCanvasEventsEnhanced(props));
     const event = new KeyboardEvent('keydown', { key: 'Delete' });
-
-    act(() => result.current.stableKeyDown(event));
+    props.canvas.addEventListener('keydown', result.current.stableKeyDown, { once: true });
+    act(() => { props.canvas.dispatchEvent(event); });
 
     expect(inputManager.handleKeyDown).toHaveBeenCalledWith(event);
   });

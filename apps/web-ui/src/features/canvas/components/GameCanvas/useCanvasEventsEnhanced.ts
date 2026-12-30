@@ -3,7 +3,8 @@
  * Maintains compatibility with existing GameCanvas interface
  */
 
-import type { RenderEngine, WallMoveUpdate } from '@lib/wasm/runtime';
+import { isDM } from '@features/session/types/roles';
+import type { RenderEngine } from '@lib/wasm/runtime';
 import type { PaintInteractionController } from '@features/painting/controller/PaintInteractionController';
 import { useCombatStore } from '@features/combat/stores/combatStore';
 import type { WebClientProtocol } from '@lib/websocket/clientProtocol';
@@ -37,6 +38,7 @@ export interface UseCanvasEventsEnhancedProps {
   lightPlacementMode: LightPlacementMode | null;
   setLightPlacementMode: (mode: LightPlacementMode | null) => void;
   setContextMenu: React.Dispatch<React.SetStateAction<ContextMenuState>>;
+  hoveredWallRef?: RefObject<string | null>;
   showPerformanceMonitor?: boolean;
   togglePerformanceMonitor: () => void;
   protocol?: WebClientProtocol | null;
@@ -49,6 +51,7 @@ export const useCanvasEventsEnhanced = ({
   lightPlacementMode,
   setLightPlacementMode,
   setContextMenu,
+  hoveredWallRef,
   togglePerformanceMonitor,
   protocol,
   editor
@@ -79,11 +82,31 @@ export const useCanvasEventsEnhanced = ({
     };
   }, [editor, updateInputContext]);
 
+  const selectedWalls = useCallback((includeHover = false) => {
+    const engine = rustRenderManagerRef.current;
+    const { activeTableId, walls, sessionRole, layerVisibility } = useGameStore.getState();
+    if (!engine || !isDM(sessionRole) || !activeTableId || engine.get_active_table_id() !== activeTableId
+      || layerVisibility.obstacles === false) return [];
+    const ids = new Set(engine.get_selected_walls());
+    if (includeHover && !ids.size && hoveredWallRef?.current && !engine.get_selected_sprites().length) {
+      ids.add(hoveredWallRef.current);
+    }
+    return walls.filter(wall => wall.table_id === activeTableId && ids.has(wall.wall_id));
+  }, [hoveredWallRef, rustRenderManagerRef]);
+
+  const deleteWalls = useCallback((includeHover: boolean) => {
+    if (!protocol) return false;
+    const walls = selectedWalls(includeHover);
+    for (const wall of walls) protocol.removeWall(wall.wall_id);
+    return walls.length > 0;
+  }, [protocol, selectedWalls]);
+
   // Resolve the current renderer per action, including initial attach and recreation.
   useEffect(() => {
     const selectedIds = () => rustRenderManagerRef.current?.get_selected_sprites() ?? [];
     const moveSelectedSprites = (dx: number, dy: number) => {
       const ids = selectedIds();
+      if (!ids.length) return;
       const state = useGameStore.getState();
       const combat = useCombatStore.getState().combat;
       if (ids.length === 1 && combat?.phase !== 'inactive' && combat?.table_id === state.activeTableId
@@ -94,29 +117,21 @@ export const useCanvasEventsEnhanced = ({
         editor?.transformSprites(ids, { dx, dy });
       }
     };
-    const syncWallUpdates = (updates: ArrayLike<WallMoveUpdate>) => {
-      Array.from(updates).forEach(update => {
-        const position = { x1: update.x1, y1: update.y1, x2: update.x2, y2: update.y2 };
-        useGameStore.getState().updateWall(update.wallId, position);
-        protocol?.updateWall(update.wallId, position);
-      });
-    };
     const moveSelectedObjects = (dx: number, dy: number) => {
       moveSelectedSprites(dx, dy);
-      const engine = rustRenderManagerRef.current;
-      if (engine && protocol) syncWallUpdates(engine.translate_selected_walls(dx, dy));
+      if (!protocol) return;
+      for (const wall of selectedWalls()) {
+        protocol.updateWall(wall.wall_id, {
+          x1: wall.x1 + dx, y1: wall.y1 + dy, x2: wall.x2 + dx, y2: wall.y2 + dy,
+        });
+      }
     };
     const cellPx = () => useGameStore.getState().gridCellPx ?? 50;
     const actionHandlers = {
       delete_selected: () => {
-        editor?.spriteSelectionCommand(selectedIds(), 'delete');
-        const engine = rustRenderManagerRef.current;
-        if (engine && protocol) {
-          engine.remove_selected_walls().forEach(wallId => {
-            useGameStore.getState().removeWall(wallId);
-            protocol.removeWall(wallId);
-          });
-        }
+        const ids = selectedIds();
+        if (ids.length) editor?.spriteSelectionCommand(ids, 'delete');
+        deleteWalls(false);
         updateInputContext();
       },
       copy_selected: () => { editor?.spriteSelectionCommand(selectedIds(), 'copy'); },
@@ -138,7 +153,7 @@ export const useCanvasEventsEnhanced = ({
     return () => {
       Object.entries(actionHandlers).forEach(([action, handler]) => inputManager.offAction(action, handler));
     };
-  }, [rustRenderManagerRef, editor, protocol, togglePerformanceMonitor, updateInputContext]);
+  }, [rustRenderManagerRef, editor, protocol, togglePerformanceMonitor, updateInputContext, selectedWalls, deleteWalls]);
 
   // Mouse handlers
   const handleMouseDown = useCallback(
@@ -283,6 +298,7 @@ export const useCanvasEventsEnhanced = ({
   const handleMouseUpRef = useRef(handleMouseUp);
   const handleWheelRef = useRef(handleWheel);
   const handleRightClickRef = useRef(handleRightClick);
+  const deleteWallsRef = useRef(deleteWalls);
 
   useEffect(() => {
     handleMouseDownRef.current = handleMouseDown;
@@ -290,7 +306,8 @@ export const useCanvasEventsEnhanced = ({
     handleMouseUpRef.current = handleMouseUp;
     handleWheelRef.current = handleWheel;
     handleRightClickRef.current = handleRightClick;
-  }, [handleMouseDown, handleMouseMove, handleMouseUp, handleWheel, handleRightClick]);
+    deleteWallsRef.current = deleteWalls;
+  }, [handleMouseDown, handleMouseMove, handleMouseUp, handleWheel, handleRightClick, deleteWalls]);
 
   const stableMouseDown = useCallback((e: MouseEvent) => {
     handleMouseDownRef.current(e);
@@ -321,10 +338,26 @@ export const useCanvasEventsEnhanced = ({
       return;
     }
 
+    const tableId = useGameStore.getState().activeTableId;
+    if (!tableId || engine?.get_active_table_id() !== tableId) return;
+    const deleting = event.key === 'Delete' || event.key === 'Backspace';
+    if (deleting) {
+      if (event.target !== canvasRef.current || event.defaultPrevented || event.repeat) return;
+      // A tracked removal may have cleared the renderer selection after the previous key.
+      updateInputContext();
+    }
     if (inputManager.handleKeyDown(event)) {
       event.stopPropagation();
+      return;
     }
-  }, [rustRenderManagerRef, updateInputContext]);
+
+    // Backspace and a hovered wall without a selection have no default shortcut.
+    if (deleting && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey
+      && deleteWallsRef.current(true)) {
+      event.preventDefault();
+      event.stopPropagation();
+    }
+  }, [canvasRef, rustRenderManagerRef, updateInputContext]);
 
   return {
     stableMouseDown,

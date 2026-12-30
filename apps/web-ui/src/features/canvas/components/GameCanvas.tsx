@@ -27,6 +27,7 @@ import styles from './GameCanvas.module.css';
 import {
   CanvasRenderer,
   getGridCoord,
+  getRelativeCoords,
   resizeCanvas,
   useCanvasDebug,
   useContextMenu,
@@ -164,6 +165,8 @@ export const GameCanvas: React.FC = () => {
   // Multi-select manager
   const multiSelectManagerRef = useRef<MultiSelectManager | null>(null);
 
+  const hoveredWallRef = useRef<string | null>(null);
+
   // Enhanced canvas event handlers with input management
   const { stableMouseDown, stableMouseMove, stableMouseUp, stableWheel, stableRightClick, stableKeyDown, handleCanvasFocus, handleCanvasBlur } =
     useCanvasEventsEnhanced({
@@ -172,6 +175,7 @@ export const GameCanvas: React.FC = () => {
       lightPlacementMode,
       setLightPlacementMode: setLightPlacementMode as Parameters<typeof useCanvasEventsEnhanced>[0]['setLightPlacementMode'],
       setContextMenu,
+      hoveredWallRef,
       showPerformanceMonitor,
       togglePerformanceMonitor,
       protocol,
@@ -456,9 +460,6 @@ export const GameCanvas: React.FC = () => {
 
   // Wall overlay — DM-only: draw wall segments from WASM get_wall_render_data on a canvas 2D overlay
   const wallCanvasRef = useRef<HTMLCanvasElement>(null);
-  const hoveredWallRef = useRef<string | null>(null); // index into render data, not id
-  const mouseScreenRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
-
   useEffect(() => {
     const isDM = sessionRole === 'owner' || sessionRole === 'co_dm';
     if (!isDM || !obstaclesVisible) {
@@ -468,59 +469,36 @@ export const GameCanvas: React.FC = () => {
       return;
     }
 
-    // Track mouse position over the main canvas for hover detection
     const mainCanvas = canvasRef.current;
-    const onMouseMove = (e: MouseEvent) => {
-      const rect = mainCanvas?.getBoundingClientRect();
-      if (!rect) return;
-      mouseScreenRef.current = { x: e.clientX - rect.left, y: e.clientY - rect.top };
+    if (!mainCanvas) return;
+    let mouse: { x: number; y: number } | null = null;
+    const onMouseMove = (event: MouseEvent) => {
+      mouse = getRelativeCoords(event, mainCanvas);
     };
-    mainCanvas?.addEventListener('mousemove', onMouseMove);
-
-    // Delete / Backspace removes selected walls, or the hovered wall when no wall is selected.
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key !== 'Delete' && e.key !== 'Backspace') return;
-      if (useGameStore.getState().activeTool === 'paint') return;
-
-      const rm = rustRenderManagerRef.current;
-      const selectedWallIds = rm?.get_selected_walls() ?? [];
-      const wallIds = selectedWallIds.length > 0
-        ? selectedWallIds
-        : hoveredWallRef.current
-          ? [hoveredWallRef.current]
-          : [];
-
-      if (wallIds.length > 0) {
-        e.preventDefault();
-        hoveredWallRef.current = null;
-        wallIds.forEach((wallId) => {
-          rm?.remove_wall(wallId);
-          useGameStore.getState().removeWall(wallId);
-          protocol?.removeWall(wallId);
-        });
-        rm?.clear_selection();
-      }
+    const clearHover = () => {
+      mouse = null;
+      hoveredWallRef.current = null;
     };
-    window.addEventListener('keydown', onKeyDown);
+    mainCanvas.addEventListener('mousemove', onMouseMove);
+    mainCanvas.addEventListener('mouseleave', clearHover);
 
     let raf: number;
 
     const draw = () => {
       const canvas = wallCanvasRef.current;
-      const _mainCanvas = mainCanvas!;
       const rm = rustRenderManagerRef.current;
-      const _canvas = canvas!;
-      if (_canvas.width !== _mainCanvas.width || _canvas.height !== _mainCanvas.height) {
-        _canvas.width = _mainCanvas.width;
-        _canvas.height = _mainCanvas.height;
-        _canvas.style.width = _mainCanvas.style.width;
-        _canvas.style.height = _mainCanvas.style.height;
+      if (!canvas) return;
+      if (canvas.width !== mainCanvas.width || canvas.height !== mainCanvas.height) {
+        canvas.width = mainCanvas.width;
+        canvas.height = mainCanvas.height;
+        canvas.style.width = mainCanvas.style.width;
+        canvas.style.height = mainCanvas.style.height;
       }
 
-      const ctx = _canvas.getContext('2d');
+      const ctx = canvas.getContext('2d');
       if (!ctx) { raf = requestAnimationFrame(draw); return; }
       if (!rm) { raf = requestAnimationFrame(draw); return; }
-      ctx.clearRect(0, 0, _canvas.width, _canvas.height);
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
 
       try {
         const data: Float32Array = rm.get_wall_render_data();
@@ -529,12 +507,11 @@ export const GameCanvas: React.FC = () => {
         // Each wall = 8 floats: x1,y1,x2,y2,r,g,b,a  (world coords)
         const STRIDE = 8;
         const HOVER_THRESH_PX = 12;
-        const mouse = mouseScreenRef.current;
 
         // Determine hovered wall by min screen-space distance
         let hoverId: string | null = null;
         let minDist = HOVER_THRESH_PX;
-        for (let i = 0; i + STRIDE <= data.length; i += STRIDE) {
+        for (let i = 0; mouse && i + STRIDE <= data.length; i += STRIDE) {
           const s1 = rm.world_to_screen(data[i], data[i + 1]);
           const s2 = rm.world_to_screen(data[i + 2], data[i + 3]);
           if (!s1 || !s2) continue;
@@ -605,10 +582,11 @@ export const GameCanvas: React.FC = () => {
     raf = requestAnimationFrame(draw);
     return () => {
       cancelAnimationFrame(raf);
-      mainCanvas?.removeEventListener('mousemove', onMouseMove);
-      window.removeEventListener('keydown', onKeyDown);
+      mainCanvas.removeEventListener('mousemove', onMouseMove);
+      mainCanvas.removeEventListener('mouseleave', clearHover);
+      clearHover();
     };
- }, [sessionRole, protocol, obstaclesVisible, obstaclesOpacity]);
+ }, [sessionRole, activeTableId, obstaclesVisible, obstaclesOpacity]);
   useEffect(() => {
     let mounted = true;
     let resizeObserver: ResizeObserver | null = null;

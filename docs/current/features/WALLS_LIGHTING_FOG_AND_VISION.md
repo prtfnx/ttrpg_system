@@ -51,8 +51,14 @@ side.
 
 Picking a wall type applies its blocking presets. The DM can then override
 individual flags. Switching tables cancels an unfinished wall and discards
-the placement dialog. Wall list deletions use the normal tracked commands,
-so rejected deletions restore the previewed wall.
+the placement dialog. Wall list deletions,
+keyboard deletions and arrow-key nudges use tracked commands. The protocol
+previews accepted submissions and restores the prior wall on rejection.
+
+With the canvas focused, Delete or Backspace targets selected walls first.
+A hovered wall is eligible only when there is no sprite or wall selection.
+Moving the pointer off the canvas clears the hover target. Keyboard edits
+require the active table and renderer to agree.
 
 Fog rectangles are DM-authored hide/reveal masks for a table. Dynamic vision
 adds per-token line-of-sight polygons and intersects them with per-light

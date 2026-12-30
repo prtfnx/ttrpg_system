@@ -377,7 +377,10 @@ Fresh commands return the unchanged `wall_data` shape. A recovered/replayed
 command returns `success` with `domain: wall_command`, original operation/table/
 wall identity and `resync_required: true`; a later-deleted table additionally
 sets `table_deleted`. That receipt is not scene data. Peers get only resync hints.
-The browser removes the settled preview and reloads current walls. Queued edits
+The browser removes the settled preview and reloads current walls. A reply
+received after a table switch settles its pending command without rendering
+on the new table. Returning to the original table uses its current snapshot,
+so an accepted door toggle applies exactly once. Queued edits
 to a provisional create require review if recovery supplies only a receipt.
 Unknown responses do not reject the original. Wall originals remain outside
 persisted v1/v2 browser recovery domains; this is not universal offline replay.

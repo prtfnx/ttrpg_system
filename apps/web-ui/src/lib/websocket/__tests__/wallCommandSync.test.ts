@@ -16,6 +16,23 @@ it('reverts denied wall edits and preserves later intent', () => {
   expect(visible).toMatchObject({ x2: 10, y2: 10 });
 });
 
+it('discards a late rejection without rendering on a different table', () => {
+  const wall = { wall_id: 'wall', table_id: 'first', x1: 1 } as WallData;
+  let active = 'first';
+  const render = vi.fn();
+  const sync = new WallCommandSync({ read: () => active === 'first' ? [wall] : [], active: () => active, render });
+  const request = createMessage(MessageType.WALL_REMOVE, { table_id: active, wall_id: wall.wall_id });
+  expect(sync.stage(request)).toBe(true);
+  render.mockClear();
+  active = 'second';
+  sync.resolveSnapshot([]);
+  expect(sync.acceptReceipt(request.message_id!, 'second')).toBe(false);
+  expect(sync.reject(request.message_id!)).toBe(true);
+  active = 'first';
+  sync.resolveSnapshot([]);
+  expect(render).not.toHaveBeenCalled();
+});
+
 it('previews wall creation under a temporary identity and installs only the accepted server identity', () => {
   const render = vi.fn();
   const sync = new WallCommandSync({ read: () => [], active: () => 'table', render });

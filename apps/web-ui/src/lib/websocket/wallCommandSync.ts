@@ -41,11 +41,11 @@ export class WallCommandSync {
   }
 
   /** A receipt ends the preview; current rows arrive through table hydration. */
-  acceptReceipt(requestId: string): boolean {
+  acceptReceipt(requestId: string, tableId?: string): boolean {
     const command = this.pending.get(requestId);
-    if (!command) return false;
+    if (!command || (tableId !== undefined && command.tableId !== tableId)) return false;
     this.pending.delete(requestId);
-    this.render(command.id);
+    if (command.tableId === this.port.active()) this.render(command.id);
     return true;
   }
 
@@ -73,7 +73,9 @@ export class WallCommandSync {
   resolveSnapshot(ids: readonly string[]): void {
     for (const id of ids) this.pending.delete(id);
     this.seed();
-    for (const command of this.pending.values()) this.render(command.id);
+    for (const command of this.pending.values()) {
+      if (command.tableId === this.port.active()) this.render(command.id);
+    }
   }
 
   dispose(): void { this.pending.clear(); this.baseline.clear(); }

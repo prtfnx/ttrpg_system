@@ -2388,10 +2388,18 @@ export class WebClientProtocol {
 
   private async handleWallData(message: Message): Promise<void> {
     const data = message.data as { operation: string; table_id?: string; wall?: Partial<WallData>; wall_id?: string };
-    if (!this.targetsActiveTable(data)) return;
+    const key = message.causation_id ?? message.correlation_id;
+    const tableId = data.table_id ?? data.wall?.table_id;
+    if (!this.targetsActiveTable(data) || (tableId && !useGameStore.getState().activeTableId)) {
+      // A fresh snapshot will include the accepted edit when this table is reopened.
+      if (key && tableId) {
+        this.wallSync.acceptReceipt(key, tableId);
+        if (this.pendingWallCreates.get(key)?.tableId === tableId) this.discardWallDependents(key);
+      }
+      return;
+    }
     emitProtocolEvent('wall-data', data);
     if (this.wallSync.accept(message)) {
-      const key = message.causation_id ?? message.correlation_id;
       const creation = key ? this.pendingWallCreates.get(key) : undefined;
       if (creation && key && typeof data.wall?.wall_id === 'string') {
         this.pendingWallCreates.delete(key);

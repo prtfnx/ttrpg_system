@@ -511,6 +511,41 @@ describe('WebClientProtocol', () => {
     } finally { protocol.disconnect(); }
   });
 
+  it('settles an off-table door reply before rehydrating the original table', async () => {
+    const protocol = makeProtocol();
+    makeOpenWs(protocol);
+    const door = {
+      wall_id: 'door', table_id: 'table-abc', x1: 0, y1: 0, x2: 10, y2: 10,
+      wall_type: 'normal', blocks_movement: true, blocks_light: true, blocks_sight: true,
+      blocks_sound: false, is_door: true, door_state: 'closed', is_secret: false,
+      direction: 'both', created_by: 1,
+    };
+    const hydrate = (tableId: string, walls: unknown[]) => {
+      Object.assign(mocks.storeState, { activeTableId: tableId, walls });
+      window.dispatchEvent(new CustomEvent('table-sprites-loaded', { detail: { table_id: tableId, count: 0 } }));
+    };
+    try {
+      hydrate('table-abc', [door]);
+      const id = protocol.toggleDoor('door');
+      protocol.sendBatch();
+      await Promise.resolve();
+      expect(mockUpdateWall).toHaveBeenCalledWith('door', expect.objectContaining({ door_state: 'open' }));
+      mockUpdateWall.mockClear();
+      mockRemoveWall.mockClear();
+      hydrate('table-other', []);
+      const accepted = { ...door, door_state: 'open' };
+      await (protocol as unknown as { handleIncomingMessage(raw: string): Promise<void> }).handleIncomingMessage(JSON.stringify({
+        ...createMessage(MessageType.WALL_DATA, { operation: 'update', table_id: 'table-abc', wall: accepted }),
+        causation_id: id,
+      }));
+      const tracker = (protocol as unknown as { commandTracking: { watermark(id: string): string[] } }).commandTracking;
+      expect(tracker.watermark('table-abc')).toEqual([]);
+      hydrate('table-abc', [accepted]);
+      expect(mockUpdateWall).not.toHaveBeenCalled();
+      expect(mockRemoveWall).not.toHaveBeenCalled();
+    } finally { protocol.disconnect(); }
+  });
+
   it('retires a table deleted after an accepted wall command without requesting its old scene', async () => {
     const protocol = makeProtocol(); const ws = makeOpenWs(protocol);
     try {

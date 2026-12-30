@@ -45,7 +45,10 @@ def _get_required_table_id(data: dict[str, object]) -> str | None:
 def _finite_number(value: object) -> float | None:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return None
-    number = float(value)
+    try:
+        number = float(value)
+    except OverflowError:
+        return None
     return number if math.isfinite(number) else None
 
 
@@ -67,6 +70,42 @@ def _bounded_number(value: object, minimum: float, maximum: float) -> float | No
     if number is None or not minimum <= number <= maximum:
         return None
     return number
+
+
+def _decode_metadata(value: object) -> object:
+    if not isinstance(value, str):
+        return value
+    try:
+        return json.loads(value)
+    except (ValueError, RecursionError):
+        return None
+
+
+def _light_metadata(data: object, *, required: bool) -> str | None:
+    """Accept complete point-light settings without opening arbitrary sprite metadata for edits."""
+    if not isinstance(data, dict) or data.get("isLight") is not True:
+        if required:
+            raise ValueError("Light sprites require valid light metadata")
+        return None
+    if data.keys() - {"isLight", "presetName", "color", "intensity", "radius", "radius_units", "isOn"}:
+        raise ValueError("Unexpected light metadata fields")
+    if "presetName" in data and (not isinstance(data["presetName"], str) or len(data["presetName"]) > 100):
+        raise ValueError("Light preset name must be text up to 100 characters")
+    if not isinstance(data.get("isOn"), bool):
+        raise ValueError("Light isOn must be a boolean")
+    color = data.get("color")
+    if not isinstance(color, dict) or set(color) != set("rgba"):
+        raise ValueError("Light color requires RGBA channels")
+    if any(_bounded_number(channel, 0, 1) is None for channel in color.values()):
+        raise ValueError("Light color channels must be between 0 and 1")
+    if _bounded_number(data.get("intensity"), 0, 2) is None:
+        raise ValueError("Light intensity must be between 0 and 2")
+    for field, maximum in (("radius", 1_000_000), ("radius_units", _MAX_SPRITE_DIMENSION)):
+        if field == "radius_units" and field not in data:
+            continue
+        if not _bounded_number(data.get(field), 0, maximum):
+            raise ValueError(f"Light {field} must be positive and at most {maximum}")
+    return json.dumps(data, allow_nan=False)
 
 
 def _preview_fields(data, client_id):
@@ -193,6 +232,17 @@ class _SpritesMixin(_ProtocolBase):
         if layer in _dm_layers and not is_dm(role):
             return Message(MessageType.ERROR, {'error': 'Only DMs can create sprites on this layer'})
 
+        light_texture = sprite_data.get('texture_path') == '__LIGHT__'
+        metadata = _decode_metadata(sprite_data.get('metadata'))
+        try:
+            light = _light_metadata(metadata, required=light_texture)
+        except ValueError as exc:
+            return Message(MessageType.ERROR, {'error': str(exc)})
+        if light is not None:
+            if layer != 'light' or not light_texture or sprite_data.get('obstacle_type'):
+                return Message(MessageType.ERROR, {'error': 'Light settings require a point light on the light layer'})
+            sprite_data['metadata'] = light
+
         if sprite_data.get('obstacle_type') == 'polygon':
             try:
                 geometry = sprite_data.get('obstacle_data')
@@ -225,7 +275,7 @@ class _SpritesMixin(_ProtocolBase):
 
         provided_id = sprite_data.get('sprite_id')
         try:
-            text = text_metadata(sprite_data.get('metadata'))
+            text = text_metadata(metadata)
         except TextSpriteValidationError as exc:
             return Message(MessageType.ERROR, {'error': str(exc)})
         if text is None and sprite_data.get('texture_path') == '__TEXT__':
@@ -724,13 +774,23 @@ class _SpritesMixin(_ProtocolBase):
 
         # Extract character binding updates
         updates: dict[str, Any] = {}
-        try:
-            text = text_metadata(update_data.get('metadata'))
-        except TextSpriteValidationError as exc:
-            return Message(MessageType.ERROR, {'error': str(exc)})
-        if text is not None:
+        text = None
+        entity = None
+        if 'metadata' in update_data:
             table = self.table_manager.get_table(table_id)
             entity = table.find_entity_by_sprite_id(sprite_id) if table is not None else None
+            is_light = entity is not None and entity.texture_path == '__LIGHT__' and entity.layer == 'light'
+            try:
+                metadata = _decode_metadata(update_data['metadata'])
+                light = _light_metadata(metadata, required=is_light)
+                text = text_metadata(metadata)
+            except ValueError as exc:
+                return Message(MessageType.ERROR, {'error': str(exc)})
+            if light is not None:
+                if not is_light or not is_dm(role):
+                    return Message(MessageType.ERROR, {'error': 'Only DMs can edit existing point lights'})
+                updates['metadata'] = light
+        if text is not None:
             if entity is None:
                 return Message(MessageType.ERROR, {'error': 'Text sprite not found'})
             try:

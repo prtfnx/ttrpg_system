@@ -51,6 +51,69 @@ def create(table):
         "metadata": {"text_sprite": descriptor}}})
 
 
+def light_settings():
+    return {"isLight": True, "presetName": "Torch", "color": {"r": 1, "g": 0.6, "b": 0.2, "a": 1},
+        "radius": 200, "radius_units": 20, "intensity": 1, "isOn": True}
+
+
+def create_light(table, settings):
+    return Message(MessageType.SPRITE_CREATE, {"table_id": str(table.table_id), "sprite_data": {
+        "sprite_id": "torch", "x": 100, "y": 120, "layer": "light", "texture_path": "__LIGHT__",
+        "metadata": json.dumps(settings)}})
+
+
+async def test_light_edit_survives_reload_and_records_inverse(protocol):
+    proto, table, factory = protocol
+    original = light_settings()
+    assert (await send(proto, create_light(table, original))).type == MessageType.SPRITE_RESPONSE
+    edited = {**original, "isOn": False, "radius": 300, "radius_units": 30, "intensity": 0.25}
+    response = await send(proto, Message(MessageType.SPRITE_UPDATE, {"table_id": str(table.table_id),
+        "sprite_id": "torch", "metadata": json.dumps(edited)}))
+    assert response.type == MessageType.SUCCESS
+    assert json.loads(table.find_entity_by_sprite_id("torch").metadata) == edited
+    assert json.loads(response.data["updates"]["metadata"]) == edited
+    with factory() as db:
+        loaded, success = crud.load_table_from_db(db, str(table.table_id))
+        assert success and json.loads(loaded.find_entity_by_sprite_id("torch").metadata) == edited
+        rows = db.query(models.CanvasCommandJournal).order_by(models.CanvasCommandJournal.id).all()
+        assert len(rows) == 2
+        assert json.loads(rows[1].changes[0]["before"]["metadata"]) == original
+        assert json.loads(rows[1].changes[0]["after"]["metadata"]) == edited
+
+
+@pytest.mark.parametrize("invalid", [
+    {"isLight": False}, {"isOn": 1}, {"radius": 0}, {"radius_units": -1}, {"intensity": True},
+    {"color": {"r": 1.1, "g": 0, "b": 0, "a": 1}}, {"presetName": "x" * 101}, {"unknown": True},
+])
+async def test_invalid_light_settings_reject_whole_command(protocol, invalid):
+    proto, table, factory = protocol
+    settings = light_settings()
+    malformed = {**settings, **invalid}
+    assert (await send(proto, create_light(table, malformed))).type == MessageType.ERROR
+    assert (await send(proto, create_light(table, settings))).type == MessageType.SPRITE_RESPONSE
+    response = await send(proto, Message(MessageType.SPRITE_UPDATE, {"table_id": str(table.table_id),
+        "sprite_id": "torch", "metadata": malformed, "rotation": 60}))
+    assert response.type == MessageType.ERROR
+    with factory() as db:
+        saved = db.query(models.Entity).one()
+        assert json.loads(saved.entity_metadata) == settings and saved.rotation == 0
+        assert db.query(models.CanvasCommandJournal).count() == 1
+
+
+async def test_light_updates_require_dm_and_existing_light(protocol, monkeypatch):
+    proto, table, _ = protocol
+    assert (await send(proto, create(table))).type == MessageType.SPRITE_RESPONSE
+    assert (await send(proto, create_light(table, light_settings()))).type == MessageType.SPRITE_RESPONSE
+    update = {"table_id": str(table.table_id), "metadata": {**light_settings(), "isOn": False}}
+    response = await send(proto, Message(MessageType.SPRITE_UPDATE, {**update, "sprite_id": "text"}))
+    assert response.type == MessageType.ERROR
+    monkeypatch.setattr(proto, "_get_client_role", lambda _client: "player")
+    monkeypatch.setattr(proto, "_can_control_sprite", AsyncMock(return_value=True))
+    response = await send(proto, Message(MessageType.SPRITE_UPDATE, {**update, "sprite_id": "torch"}))
+    assert response.type == MessageType.ERROR
+    assert json.loads(table.find_entity_by_sprite_id("torch").metadata)["isOn"] is True
+
+
 async def test_normal_text_create_and_edit_enter_same_durable_history(protocol):
     proto, table, factory = protocol
     response = await send(proto, create(table))
